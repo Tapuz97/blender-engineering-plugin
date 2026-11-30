@@ -9,6 +9,14 @@ Use the official Blender Lab backend packaged with this plugin. Treat the instal
 
 ## Identify the connection
 
+When Blender is closed or the bridge is offline, search the host's tool catalog for `get_blender_session_status` and `start_blender_session`. These are provided by the Blender Engineering plugin's `blender_lab` MCP server. A similarly named Blender integration may expose a different tool set.
+
+- Call `get_blender_session_status()` first. Check the configured mode, active route, interactive bridge and managed headless worker.
+- To continue work in a known open scene, use the interactive route. For a background job call `start_blender_session(mode="headless")`. For ordinary work use `mode="configured"`. A successful start selects the destination for subsequent modeling calls in this client.
+- If headless startup fails and the task permits a Blender window, call `start_blender_session(mode="interactive")` and inspect the result. This can launch Blender and start the installed extension. If the user explicitly requires no UI, report the headless error and its recovery step before opening a window.
+- If Blender is already open with the bridge disabled, follow the returned instructions in that window. In **Edit → Preferences → Add-ons**, expand **MCP (Blender Lab)** and click **Start MCP Bridge Server**. If desktop control is unavailable, tell the user the exact step. Recheck status and verify the intended file and PID before resuming edits.
+- If tool search cannot find either control, check that `blender-engineering@blender-engineering-local` v0.3.0 or later is enabled in this host and reconnect the plugin. If this host cannot start MCP tools but has local shell access, open a verified Blender executable for an interactive task (reuse an open window), then enable the bridge as above. Report the host startup error if the plugin's modeling server is still unavailable.
+
 1. Inspect the client's loaded MCP tools. Expected upstream capabilities include `get_blendfile_summary_path_info`, `get_objects_summary`, `get_object_detail_summary`, `execute_blender_code`, `execute_blender_code_for_cli`, screenshots, and API/manual search. Discover actual signatures before use.
 2. Query the live file and Blender version using read tools or a read-only execution:
 
@@ -32,7 +40,7 @@ Use the official Blender Lab backend packaged with this plugin. Treat the instal
 
 ## Headless sessions
 
-When the user wants persistent background modeling with a visible terminal, follow the plugin README's headless startup instructions. From the installed plugin directory, use `python scripts/headless_session.py status` to inspect the managed session. Start with `start --blend PATH` to work on an explicit saved file. Select headless mode for the host and reconnect its MCP server. With no existing worker, automatic startup uses Blender's startup scene. Verify `background`, PID and filepath through the live tool before editing.
+Use the headless startup tool to select a persistent background worker in the current client. To preload an explicit saved file, run `python scripts/headless_session.py start --blend PATH` from the plugin directory before selecting headless. With no existing worker, startup uses Blender's startup scene. Verify `background`, PID and filepath through the live tool before editing.
 
 Headless Blender owns a separate scene. Unsaved UI edits exist in the original Blender process. Keep working in that process when those edits are needed, or use a user-approved saved revision. A second client can reconnect to the same headless worker. Check the active file again between requests, especially after another client uses it. Use the live execution tool for persistent changes. The CLI execution tool launches a separate disposable Blender process.
 
@@ -42,7 +50,7 @@ Use scene data, evaluated mesh measurements and supported background renders for
 
 - Require Blender 5.1 or newer for the pinned MCP extension. Verify the installed version and executable rather than relying on a remembered path.
 - Use the pinned Blender Lab extension ZIP and the matching bundled server version recorded in the plugin's `THIRD_PARTY.md`. The launcher uses the server contained in `vendor/blender-1.0.3.mcpb`; that client bundle is not the Blender extension ZIP.
-- In Blender: **Edit → Preferences → Get Extensions → Install from Disk**, select the extension ZIP, and enable MCP. Enable **Allow Online Access**, which this extension checks even for loopback. Keep the bridge at `127.0.0.1:9876`; start it manually and leave auto-start disabled for v1 setup.
+- In Blender: **Edit → Preferences → Get Extensions → Install from Disk**, select the extension ZIP, and enable MCP. Enable **Allow Online Access**, which this extension checks even for loopback. The default interactive endpoint is `127.0.0.1:9876`. Use the Start MCP Bridge Server button for a window already open with its bridge disabled.
 - Follow the package README for the host's plugin manifest and launch command. The manifest runs `scripts/launch_blender_mcp.py` with Python; the launcher uses `uv` and the bundled server archive. Verify Python and `uv` are discoverable in that host's environment. Git and `uvx` are not prerequisites for this packaged launch route. Do not replace the bundled backend with an unpinned latest version to cure a launch error.
 - Diagnose one boundary at a time: host loaded server → server stdio handshake → loopback listener → expected Blender session. A listening TCP port alone does not establish a working MCP session.
 

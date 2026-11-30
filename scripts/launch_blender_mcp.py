@@ -111,32 +111,74 @@ def headless_options(base, settings=None):
     return executable, port
 
 
+def serve():
+    """Register all tools before asking Blender to start or connect."""
+    import importlib
+    import pkgutil
+    from importlib.resources import files
+
+    import blmcp.tools
+    from blmcp.tools_helpers import connection
+    from mcp.server.fastmcp import FastMCP
+    from mcp.types import ToolAnnotations
+    import yaml
+    from session_control import SessionControl
+
+    control = SessionControl(cache_directory())
+    # Each upstream live tool resolves its destination through this function.
+    # Keep selection local to this MCP process when the agent changes modes.
+    connection.get_connection_params = control.connection_params
+    upstream_send = connection.send_code
+
+    def send_with_recovery(code, strict_json):
+        try:
+            return upstream_send(code, strict_json)
+        except ConnectionError as error:
+            raise ConnectionError(
+                f'{error} Inspect get_blender_session_status, then call start_blender_session '
+                'to open or reconnect Blender. Verify the scene before retrying an edit.'
+            ) from error
+
+    connection.send_code = send_with_recovery
+    prompts = yaml.safe_load(files('blmcp').joinpath('data', 'prompts.yml').read_text(encoding='utf-8'))
+    recovery = ('If Blender is offline, call get_blender_session_status and start_blender_session. '
+                'For background work start headless. If headless cannot start and a visible session '
+                'suits the task, start interactive and follow any returned Blender-side steps. '
+                'Verify the live PID, background flag and filepath before editing.')
+    server = FastMCP('blender-mcp', instructions=str(prompts['initial_instructions']) + '\n\n' + recovery)
+    server.add_tool(control.get_blender_session_status, annotations=ToolAnnotations(readOnlyHint=True))
+    server.add_tool(control.start_blender_session, annotations=ToolAnnotations(destructiveHint=False))
+    # Match the pinned Blender Lab server's tool discovery (blmcp.main).
+    for module in pkgutil.iter_modules(blmcp.tools.__path__):
+        if module.name.endswith('_toolcode') or module.name.startswith('_template_'):
+            continue
+        register = getattr(importlib.import_module(f'blmcp.tools.{module.name}'), 'register', None)
+        if register:
+            register(server)
+    server.run(transport='stdio')
+
+
 def main():
     uv = shutil.which('uv')
     if not uv:
         raise RuntimeError('Install uv and make it available to this client on PATH')
     base = cache_directory()
-    settings = read_settings(base)
-    mode = os.environ.get('BLENDER_ENGINEERING_MODE', settings.get('mode', 'interactive'))
-    if mode not in ('interactive', 'headless'):
-        raise ValueError('mode must be interactive or headless')
     runtime = runtime_directory(base)
     env = os.environ.copy()
-    if mode == 'headless':
-        from headless_session import ensure_session
-        executable, port = headless_options(base, settings)
-        ensure_session(executable, port, base)
-        env.update(BLENDER_PATH=str(executable), BLENDER_MCP_HOST='127.0.0.1', BLENDER_MCP_PORT=str(port))
-    else:
-        if 'port' in settings:
-            env.setdefault('BLENDER_MCP_PORT', str(settings['port']))
-        executable = blender_executable(settings)
-        if executable:
-            env['BLENDER_PATH'] = str(executable)
+    env['BLENDER_ENGINEERING_CACHE'] = str(base.resolve())
+    # The upstream one-shot CLI helpers use BLENDER_PATH. A bad local setting
+    # should surface at tool use and still allow the host to discover recovery.
+    try:
+        executable = blender_executable(read_settings(base))
+    except (ValueError, OSError):
+        executable = None
+    if executable:
+        env.setdefault('BLENDER_PATH', str(executable))
+    serve_script = str(Path(__file__).resolve())
     os.chdir(runtime)
     # uv synchronizes the project environment under its own lock across clients.
     env['UV_PROJECT_ENVIRONMENT'] = str(runtime / '.venv')
-    args = [uv, 'run', '--project', str(runtime), 'blender-mcp']
+    args = [uv, 'run', '--project', str(runtime), 'python', serve_script, '--serve']
     if os.name == 'nt':
         # Windows exec spawns a new process and exits the original process.
         # VS Code tracks the original PID, so keep it alive until uv exits.
@@ -146,6 +188,6 @@ def main():
 
 if __name__ == '__main__':
     try:
-        sys.exit(main())
+        sys.exit(serve() if sys.argv[1:] == ['--serve'] else main())
     except (OSError, ValueError, RuntimeError, zipfile.BadZipFile) as error:
         sys.exit(f'Blender Engineering: {error}')

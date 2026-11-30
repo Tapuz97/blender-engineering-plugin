@@ -1,6 +1,6 @@
 # Executing packaged helpers through Blender Lab
 
-The plugin supplies ordinary Python files, not additional MCP tools:
+The following geometry and revision helpers run as ordinary Python files inside Blender.
 
 - `../../../scripts/geometry_checks.py` relative to this reference: `inspect_mesh(object_name)`, `check_fit(part_name, obstacle_name)`, `verify_stl(path, expected_mm, tolerance_mm=0.05)`.
 - `../../../scripts/save_revision.py`: `save_revision(destination, request_id)` and read-only `revision_status(destination, request_id)`.

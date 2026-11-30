@@ -19,12 +19,18 @@ Use the same five engineering skills in Codex, Claude Code, GitHub Copilot CLI, 
 
 Try **“Use Blender setup to identify the open scene and measure the selected part in millimeters.”** Identify your intended Blender instance before editing. Host tool-use approvals and model sign-in follow the client’s settings.
 
+### Starting from a closed Blender
+
+Ask **“Start headless Blender. If headless cannot start, open Blender and connect to its bridge.”** The plugin exposes `get_blender_session_status` and `start_blender_session` as soon as its MCP server loads. The start tool accepts `headless`, `interactive`, or `configured`. It can start or reuse the requested session and route the same client's modeling tools to it. Other clients keep their own selected routes.
+
+If an existing Blender window has its bridge turned off, the tool returns the port and the **Start MCP Bridge Server** button to use in that window. Retry in the same chat once the bridge is ready. If the controls themselves are missing, check the installed Blender Engineering version (0.3.0+) and reconnect the client's plugin server.
+
 ## Headless mode with a live terminal
 
 On Windows, headless mode opens a separate terminal and starts Blender in the background. The terminal shows the active file and PID, request start and finish times, and a listening message every 30 seconds while idle. Closing the chat or disconnecting the MCP client leaves the scene in memory for the next connection. Interactive mode remains the default.
 
 1. With the Blender Lab extension installed and Blender's **Allow Online Access** enabled, open `%LOCALAPPDATA%\blender-engineering\settings.json` or create it in that folder. Add `"mode": "headless"` to the JSON object, preserving any existing settings. A new settings file can contain just `{"mode":"headless"}`.
-2. Restart the client's Blender MCP server or reopen the client. Its next connection starts or reuses the worker on `127.0.0.1:9877`. To work from a particular saved project, run the start command below **before** connecting. An existing Blender window can continue working on its own scene.
+2. Restart the client's Blender MCP server or reopen the client. Its first live modeling call starts or reuses the worker on `127.0.0.1:9877`. The agent can also call the start tool explicitly. To work from a particular saved project, run the start command below **before** starting the worker. An existing Blender window can continue working on its own scene.
 3. Ask **“Check that Blender is headless and show the active file and process ID.”** The live tool should return `bpy.app.background == True` and the intended file. Subsequent requests use that same session until you stop it.
 
 From the plugin folder:
@@ -35,7 +41,7 @@ python scripts/headless_session.py status
 python scripts/headless_session.py stop
 ```
 
-Use `start` without a filename for the startup scene. Save your editable revision before stopping or closing the dedicated terminal. If the controller warns about possible unsaved changes, reconnect and save, or use `stop --discard` to explicitly discard the session. Blender's background dirty flag can miss Python edits, so even a read-only Python request can trigger this warning. If the desired revision is already verified on disk, an explicit discard closes the in-memory copy. Terminal output is transient. To use the original interactive bridge again, set `mode` to `interactive` and restart the client's MCP connection.
+Use `start` without a filename for the startup scene. Save your editable revision before stopping or closing the dedicated terminal. If the controller warns about possible unsaved changes, reconnect and save, or use `stop --discard` to explicitly discard the session. Blender's background dirty flag can miss Python edits, so even a read-only Python request can trigger this warning. If the desired revision is already verified on disk, an explicit discard closes the in-memory copy. Terminal output is transient. To switch the current client back to the UI, call `start_blender_session(mode="interactive")`. Set `mode` to `interactive` in settings to make it the default for new clients.
 
 On macOS or Linux, run `python scripts/headless_session.py run` in the terminal you want to monitor before connecting the client. The same foreground command is available on Windows. Each client uses the cached backend and the same worker when its cache and headless port match.
 
