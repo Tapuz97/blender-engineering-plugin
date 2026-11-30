@@ -74,35 +74,67 @@ def windows_blender_path():
     return None
 
 
+def read_settings(base):
+    settings_path = base / 'settings.json'
+    if not settings_path.is_file():
+        return {}
+    settings = json.loads(settings_path.read_text(encoding='utf-8-sig'))
+    keys = {'blender_path', 'port', 'mode', 'headless_port'}
+    if not isinstance(settings, dict) or set(settings) - keys:
+        raise ValueError(f'Expected {", ".join(sorted(keys))} as optional keys in {settings_path}')
+    for key in ('port', 'headless_port'):
+        if key in settings and (type(settings[key]) is not int or not 1 <= settings[key] <= 65535):
+            raise ValueError(f'{key} must be an integer from 1 through 65535')
+    if 'blender_path' in settings:
+        path = settings['blender_path']
+        if not isinstance(path, str) or not Path(path).is_absolute() or not Path(path).is_file():
+            raise ValueError('blender_path must point to an existing absolute Blender executable')
+    return settings
+
+
+def blender_executable(settings):
+    return (os.environ.get('BLENDER_PATH') or settings.get('blender_path')
+            or shutil.which('blender') or (windows_blender_path() if os.name == 'nt' else None))
+
+
+def headless_options(base, settings=None):
+    if settings is None:
+        settings = read_settings(base)
+    port = int(os.environ.get('BLENDER_ENGINEERING_HEADLESS_PORT', settings.get('headless_port', 9877)))
+    if not 1 <= port <= 65535:
+        raise ValueError('Headless port must be an integer from 1 through 65535')
+    if port == int(os.environ.get('BLENDER_MCP_PORT', settings.get('port', 9876))):
+        raise ValueError('Choose a headless_port distinct from the interactive Blender port')
+    executable = blender_executable(settings)
+    if not executable:
+        raise RuntimeError('Set blender_path in settings.json to the installed Blender executable')
+    return executable, port
+
+
 def main():
     uv = shutil.which('uv')
     if not uv:
         raise RuntimeError('Install uv and make it available to this client on PATH')
     base = cache_directory()
+    settings = read_settings(base)
+    mode = os.environ.get('BLENDER_ENGINEERING_MODE', settings.get('mode', 'interactive'))
+    if mode not in ('interactive', 'headless'):
+        raise ValueError('mode must be interactive or headless')
     runtime = runtime_directory(base)
-    os.chdir(runtime)
-    # The upstream command uses a project-local environment. uv synchronizes it
-    # under its own lock when multiple clients start at the same time.
     env = os.environ.copy()
-    settings_path = base / 'settings.json'
-    if settings_path.is_file():
-        settings = json.loads(settings_path.read_text(encoding='utf-8-sig'))
-        if not isinstance(settings, dict) or set(settings) - {'blender_path', 'port'}:
-            raise ValueError(f'Expected optional blender_path and port in {settings_path}')
+    if mode == 'headless':
+        from headless_session import ensure_session
+        executable, port = headless_options(base, settings)
+        ensure_session(executable, port, base)
+        env.update(BLENDER_PATH=str(executable), BLENDER_MCP_HOST='127.0.0.1', BLENDER_MCP_PORT=str(port))
+    else:
         if 'port' in settings:
-            port = settings['port']
-            if type(port) is not int or not 1 <= port <= 65535:
-                raise ValueError('port must be an integer from 1 through 65535')
-            env.setdefault('BLENDER_MCP_PORT', str(port))
-        if 'blender_path' in settings:
-            executable = Path(settings['blender_path'])
-            if not executable.is_absolute() or not executable.is_file():
-                raise ValueError('blender_path must point to an existing absolute Blender executable')
-            env.setdefault('BLENDER_PATH', str(executable))
-    if os.name == 'nt' and not env.get('BLENDER_PATH'):
-        executable = shutil.which('blender') or windows_blender_path()
+            env.setdefault('BLENDER_MCP_PORT', str(settings['port']))
+        executable = blender_executable(settings)
         if executable:
-            env['BLENDER_PATH'] = executable
+            env['BLENDER_PATH'] = str(executable)
+    os.chdir(runtime)
+    # uv synchronizes the project environment under its own lock across clients.
     env['UV_PROJECT_ENVIRONMENT'] = str(runtime / '.venv')
     args = [uv, 'run', '--project', str(runtime), 'blender-mcp']
     if os.name == 'nt':

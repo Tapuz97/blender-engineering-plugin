@@ -1,0 +1,202 @@
+"""Run inside background Blender, serving the installed Blender Lab extension."""
+import ast
+import importlib
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import sys
+import time
+import tomllib
+
+import addon_utils
+import bpy
+from bpy.app.handlers import persistent
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from headless_session import file_lock, write_json
+
+
+def log(message):
+    print(f"[{time.strftime('%H:%M:%S')}] {message}", flush=True)
+
+
+def installed_bridge():
+    if not bpy.app.background:
+        raise RuntimeError("Start this script in Blender background mode.")
+    if not bpy.app.online_access:
+        raise RuntimeError("Enable Allow Online Access in Blender Preferences for the MCP extension.")
+    for repo in bpy.context.preferences.extensions.repos:
+        manifest = Path(repo.directory) / "mcp" / "blender_manifest.toml"
+        if not repo.enabled or not manifest.is_file():
+            continue
+        package = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        if (package.get("id"), package.get("maintainer")) != ("mcp", "Blender Lab"):
+            continue
+        name = f"bl_ext.{repo.module}.mcp"
+        # A GUI can have the extension enabled while a new background process
+        # starts with only the default add-ons. Enable it for this process.
+        if addon_utils.enable(name, default_set=False) is None:
+            raise RuntimeError(f"Blender could not enable its installed extension {name}.")
+        return importlib.import_module(name + ".mcp_to_blender_server")
+    raise RuntimeError("Install the Blender Lab MCP extension ZIP in an enabled Blender extension repository.")
+
+
+def final_checkpoint(code):
+    """Recognize a final save/load with no subsequent user code that can edit."""
+    try:
+        body = ast.parse(code).body
+    except (SyntaxError, ValueError, RecursionError):
+        return None
+    # An optional constant result dictionary after the operation is harmless.
+    if body and isinstance(body[-1], ast.Assign):
+        stmt = body[-1]
+        if (len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name)
+                and stmt.targets[0].id == "result" and isinstance(stmt.value, ast.Dict)):
+            try:
+                ast.literal_eval(stmt.value)
+            except (ValueError, TypeError, RecursionError):
+                pass
+            else:
+                body.pop()
+    # A callback from an earlier operator in the same request cannot prove
+    # a later save succeeded. Trust only a standalone checkpoint command.
+    if body and isinstance(body[0], ast.Import) and ast.unparse(body[0]) == "import bpy":
+        body.pop(0)
+    if len(body) != 1 or not isinstance(body[0], ast.Expr):
+        return None
+    call = body[0].value
+    if not isinstance(call, ast.Call):
+        return None
+    # Require the canonical public Blender operator spelling and literal
+    # arguments. A save to a copy leaves the active scene unsaved.
+    if any(k.arg is None or not isinstance(k.value, ast.Constant) for k in call.keywords):
+        return None
+    if call.args or any(k.arg == "copy" and k.value.value is not False for k in call.keywords):
+        return None
+    return {
+        "bpy.ops.wm.save_mainfile": "save",
+        "bpy.ops.wm.save_as_mainfile": "save",
+        "bpy.ops.wm.open_mainfile": "load",
+    }.get(ast.unparse(call.func) if isinstance(call.func, ast.Attribute) else "")
+
+
+def serve(base, token):
+    def marker(suffix):
+        return base / f"{token}.{suffix}"
+
+    port = int(os.environ["BLENDER_MCP_PORT"])
+    if not 1 <= port <= 65535:
+        raise ValueError("Headless port must be an integer from 1 through 65535.")
+    bridge = installed_bridge()
+    # The pinned upstream verbose flag dumps entire scripts and result data.
+    # Trace the execution boundary instead, without retaining their contents.
+    bridge.use_log = False
+    execute = bridge._execute_code
+    requests = 0
+    possible_edits = False
+    checkpoint = None
+    interrupted = False
+
+    @persistent
+    def saved(*_):
+        nonlocal checkpoint
+        checkpoint = "save"
+
+    @persistent
+    def loaded(*_):
+        nonlocal checkpoint
+        checkpoint = "load"
+
+    def traced_execute(code, strict_json):
+        nonlocal requests, possible_edits, checkpoint
+        requests += 1
+        possible_edits = True
+        checkpoint = None
+        start = time.monotonic()
+        log(f"Request {requests} started")
+        status = "error"
+        try:
+            response = execute(code, strict_json)
+            status = "deferred requests unsupported" if response.check_fn else response.response.get("status", "error")
+            if status == "ok" and checkpoint and checkpoint == final_checkpoint(code):
+                possible_edits = False
+            return response
+        finally:
+            log(f"Request {requests} finished ({status}, {time.monotonic() - start:.2f}s)")
+
+    def interrupt(*_):
+        nonlocal interrupted
+        interrupted = True
+
+    if os.name == "nt":
+        # The Lab listener requests SO_REUSEADDR. On Windows this lets a
+        # second live listener bind the same address, splitting MCP requests
+        # between scenes. Substitute the exclusive option for this bind only.
+        from types import SimpleNamespace
+        socket_module = bridge.socket
+        options = SimpleNamespace(**vars(socket_module))
+        options.SO_REUSEADDR = socket_module.SO_EXCLUSIVEADDRUSE
+        bridge.socket = options
+        try:
+            bridge.start("127.0.0.1", port)
+        finally:
+            bridge.socket = socket_module
+    else:
+        bridge.start("127.0.0.1", port)
+    original_signal = signal.getsignal(signal.SIGINT)
+    try:
+        signal.signal(signal.SIGINT, interrupt)
+        bridge._execute_code = traced_execute
+        bpy.app.handlers.save_post.append(saved)
+        bpy.app.handlers.load_post.append(loaded)
+        if os.name == "nt":
+            from ctypes import windll
+            windll.kernel32.SetConsoleTitleW(f"Blender Engineering | Headless | 127.0.0.1:{port}")
+        scene = bpy.data.filepath or "(untitled)"
+        log(f"Blender {bpy.app.version_string} ready on 127.0.0.1:{port} | PID {os.getpid()} | {scene}")
+        log("Waiting for MCP requests. Press Ctrl+C to stop.")
+        write_json(marker("ready"), {"pid": os.getpid(), "port": port, "file": bpy.data.filepath})
+        last_activity = time.monotonic()
+        while bridge.is_running():
+            stop = marker("stop")
+            if interrupted or stop.exists():
+                discard = False
+                if stop.exists():
+                    discard = json.loads(stop.read_text(encoding="utf-8")).get("discard") is True
+                    stop.unlink()
+                if discard or not (possible_edits or bpy.data.is_dirty):
+                    break
+                reason = ("Possible unsaved changes. Save the active file, or run "
+                          "stop --discard to close this headless session.")
+                log(reason)
+                write_json(marker("refused"), {"reason": reason})
+                interrupted = False
+            if bridge.poll_blocking(timeout=0.5):
+                last_activity = time.monotonic()
+            elif time.monotonic() - last_activity >= 30:
+                log(f"Listening | {requests} requests handled | {bpy.data.filepath or '(untitled)'}")
+                last_activity = time.monotonic()
+    finally:
+        marker("ready").unlink(missing_ok=True)
+        signal.signal(signal.SIGINT, signal.SIG_DFL if original_signal is None else original_signal)
+        bridge._execute_code = execute
+        for handlers, handler in ((bpy.app.handlers.save_post, saved), (bpy.app.handlers.load_post, loaded)):
+            if handler in handlers:
+                handlers.remove(handler)
+        bridge.stop()
+        log("Headless Blender stopped.")
+
+
+if __name__ == "__main__":
+    session_dir = Path(os.environ["BLENDER_ENGINEERING_SESSION_DIR"])
+    session_token = os.environ["BLENDER_ENGINEERING_SESSION_TOKEN"]
+    if not re.fullmatch(r"[0-9a-f]{32}", session_token):
+        raise ValueError("Invalid headless session token.")
+    with file_lock(session_dir / f"{session_token}.lease"):
+        try:
+            serve(session_dir, session_token)
+        except Exception as error:
+            write_json(session_dir / f"{session_token}.error", {"reason": str(error)})
+            raise

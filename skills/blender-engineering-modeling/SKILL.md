@@ -24,6 +24,8 @@ Check the changed feature directly: hole centers and diameters, wall thickness a
 
 Inspect the result visually in the live Blender window or a viewport capture when supported. Verify the completed design in the working scene before publishing the new revision. Do not infer success from a script's lack of exceptions alone.
 
+In a headless session, check the evaluated geometry and dimensions through live MCP. Use a background-compatible render when visual inspection is needed. Keep the worker alive across requests and confirm the active revision after reopening it.
+
 ## Complete the request
 
 After the requested modeling change passes its relevant checks, call `save_revision(destination, request_id)` through upstream Python execution. A fresh save verifies the revision and opens it in Blender so subsequent saves target the new file. If opening fails, check the receipt and the active path separately before reporting completion. On a retry, preserve any newly unsaved work before switching files. Produce one new editable revision per successful modeling request. Do not create a second copy for every internal step, measurement, or screenshot. Keep exports and standalone reports conditional on the user's request.

@@ -6,7 +6,7 @@ Use the same five engineering skills in Codex, Claude Code, GitHub Copilot CLI, 
 
 ## First use
 
-1. Use Blender 5.1 or newer. Install the separate Blender Lab `mcp-1.0.3.zip` using **Edit → Preferences → Get Extensions → Install from Disk** and enable MCP. Under **System**, switch on **Allow Online Access**. In the MCP add-on settings, start the bridge on `127.0.0.1:9876`. If you already installed the add-on, just check the bridge status.
+1. Use Blender 5.1 or newer. Install the separate Blender Lab `mcp-1.0.3.zip` using **Edit → Preferences → Get Extensions → Install from Disk** and enable MCP. For interactive mode, switch on **Allow Online Access** under **System** and start the add-on's bridge on `127.0.0.1:9876`. For headless mode, follow the instructions below.
 2. Ensure the client can run `python` (3.10+) and `uv`. The `python` command starts the launcher. On the first connection, it verifies the vendored bundle's hash, extracts it once into the user cache, and uses uv to install the Python dependencies. The first setup requires package-index access.
 3. Open a terminal in this plugin folder and choose the instructions for your client.
 
@@ -18,6 +18,26 @@ Use the same five engineering skills in Codex, Claude Code, GitHub Copilot CLI, 
 | VS Code Copilot Chat | In VS Code user settings, add this plugin's absolute folder path to `chat.pluginLocations` with the value `true`. Enable agent plugins if needed. Reload the window and check the plugin’s Blender MCP entry in **MCP: List Servers**. |
 
 Try **“Use Blender setup to identify the open scene and measure the selected part in millimeters.”** Identify your intended Blender instance before editing. Host tool-use approvals and model sign-in follow the client’s settings.
+
+## Headless mode with a live terminal
+
+On Windows, headless mode opens a separate terminal and starts Blender in the background. The terminal shows the active file and PID, request start and finish times, and a listening message every 30 seconds while idle. Closing the chat or disconnecting the MCP client leaves the scene in memory for the next connection. Interactive mode remains the default.
+
+1. With the Blender Lab extension installed and Blender's **Allow Online Access** enabled, open `%LOCALAPPDATA%\blender-engineering\settings.json` or create it in that folder. Add `"mode": "headless"` to the JSON object, preserving any existing settings. A new settings file can contain just `{"mode":"headless"}`.
+2. Restart the client's Blender MCP server or reopen the client. Its next connection starts or reuses the worker on `127.0.0.1:9877`. To work from a particular saved project, run the start command below **before** connecting. An existing Blender window can continue working on its own scene.
+3. Ask **“Check that Blender is headless and show the active file and process ID.”** The live tool should return `bpy.app.background == True` and the intended file. Subsequent requests use that same session until you stop it.
+
+From the plugin folder:
+
+```powershell
+python scripts/headless_session.py start --blend "D:\Models\bracket.blend"
+python scripts/headless_session.py status
+python scripts/headless_session.py stop
+```
+
+Use `start` without a filename for the startup scene. Save your editable revision before stopping or closing the dedicated terminal. If the controller warns about possible unsaved changes, reconnect and save, or use `stop --discard` to explicitly discard the session. Blender's background dirty flag can miss Python edits, so even a read-only Python request can trigger this warning. If the desired revision is already verified on disk, an explicit discard closes the in-memory copy. Terminal output is transient. To use the original interactive bridge again, set `mode` to `interactive` and restart the client's MCP connection.
+
+On macOS or Linux, run `python scripts/headless_session.py run` in the terminal you want to monitor before connecting the client. The same foreground command is available on Windows. Each client uses the cached backend and the same worker when its cache and headless port match.
 
 ## Workflows
 
@@ -35,7 +55,7 @@ Checks return measurements in chat. A completed modeling request publishes one n
 
 The bundle lives at `vendor/blender-1.0.3.mcpb`. The launcher extracts it on demand in `%LOCALAPPDATA%/blender-engineering` on Windows. On other platforms, the base is `$XDG_CACHE_HOME/blender-engineering`, falling back to `~/.cache/blender-engineering`. Set `BLENDER_ENGINEERING_CACHE` for an isolated cache when the host forwards that environment variable.
 
-On Windows, background checks look up Blender on PATH or via the installed .blend association. To specify a different executable or port, put a `settings.json` file in the cache base. Both fields are optional. Example:
+On Windows, the launcher looks up Blender on PATH or via the installed .blend association. Optional `settings.json` fields in the cache base include `blender_path`, `mode`, the interactive `port`, and a separate `headless_port`. For a single client, the environment variables `BLENDER_ENGINEERING_MODE` and `BLENDER_ENGINEERING_HEADLESS_PORT` override the matching settings. Example:
 
 ```json
 {"port": 9876, "blender_path": "D:/User_Apps/Blender Foundation/Blender 5.2/blender.exe"}

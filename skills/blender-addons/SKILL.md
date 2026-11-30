@@ -23,4 +23,6 @@ Observe completion, inspect Blender's module/extension state, and check a docume
 
 For a failed install, preserve the previous working add-on state, report the exact compatibility/install/enable boundary, and avoid repeated reinstalls without new evidence. Do not replay an uncertain installation until current state is inspected. Run validation experiments in a separate Blender profile; never install fixtures into the user's profile.
 
+In headless mode use the supported install API and verify registration or an appropriate callable feature in the worker. If installation needs a Preferences dialog, report that UI step before switching sessions.
+
 Report the exact add-on/version/source, enablement and feature check, and any remaining restart or compatibility requirement. Create no project revision or export for this workflow.

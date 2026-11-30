@@ -31,3 +31,7 @@ In each client, load this plugin locally and check that its own Blender server i
 | VS Code 1.145.2 | VS Code's plugin MCP gateway discovered 26 tools and read 25 × 20 × 20 mm from Blender. The server stopped at test shutdown. This check exercised the gateway directly. |
 
 These are host integration and geometry tests. Hosted model behavior and physical print fit are separate from those results.
+
+## Persistent headless worker
+
+Run `python tests/check_headless.py` on Windows after installing Blender Lab and the launcher prerequisites. The test selects an unused loopback port and creates a disposable scene. On Blender 5.2.2 LTS, three independent stdio clients reused a single background Blender PID. A 25 mm cube survived disconnect and revision reopen, a receipt retry preserved the file hash, and an ordinary stop refused possible unsaved work. The test explicitly reloads the saved fixture before clean shutdown. Separate Windows checks confirmed a visible console with actual request start/finish lines, concurrent starts sharing one PID, and refusal to use a port already bound by another service.
