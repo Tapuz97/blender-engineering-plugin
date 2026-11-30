@@ -1,0 +1,35 @@
+# Executing packaged helpers through Blender Lab
+
+The plugin supplies ordinary Python files, not additional MCP tools:
+
+- `../../../scripts/geometry_checks.py` relative to this reference: `inspect_mesh(object_name)`, `check_fit(part_name, obstacle_name)`, `verify_stl(path, expected_mm, tolerance_mm=0.05)`.
+- `../../../scripts/save_revision.py`: `save_revision(destination, request_id)` and read-only `revision_status(destination, request_id)`.
+
+Resolve paths against the installed skill/reference directory. Read the selected helper source with the host's filesystem tools, decoding with `utf-8-sig` so a UTF-8 BOM cannot reach `compile`. The host filesystem and Blender's filesystem may differ; do not assume a client-side path is readable inside Blender. Source injection works without that assumption. Do not import the helper with the host's Python: it uses Blender's `bpy`.
+
+Use the upstream `execute_blender_code(code=...)` tool for the live scene. Insert the exact source as a safely serialized Python string literal, then execute into a fresh namespace:
+
+```python
+# HELPER_SOURCE is the exact bundled source, inserted as a Python string literal.
+ns = {"__name__": "blender_engineering_geometry"}
+exec(compile(HELPER_SOURCE, "geometry_checks.py", "exec"), ns)
+result = ns["inspect_mesh"]("Part")
+```
+
+The upstream server reads the `result` variable. A printed message or an accepted tool request is not a completion receipt. Keep the result JSON-safe and review returned errors and measurements. Use a fresh namespace for each file. For `save_revision.py`, use an analogous namespace and call only the requested function.
+
+If the same local machine and resolved helper path are confirmed, loading its text inside Blender with `Path(...).read_text(encoding="utf-8-sig")` is also valid. Never construct code by unescaped string interpolation of paths, names, or user input; serialize literals.
+
+For an isolated file check, discover `execute_blender_code_for_cli`'s `blend_file` and `code` arguments. Pass the verified background executable through the documented server configuration when required. If that route is unavailable, use an explicitly located Blender executable in a separate background process with a disposable profile. Read source geometry without saving it. Run `verify_stl` in that separate process, not in the user's live scene, even if its current implementation only parses the STL.
+
+Use `inspect_mesh` on the explicitly named mesh. Read its result and helper implementation for covered checks and limitations; absence of a warning is not proof of a check the helper does not perform. `check_fit` is a screening measurement; inspect its sampling/containment limitations before declaring clearance. `verify_stl` accepts the expected X/Y/Z bounds in millimeters and an explicit tolerance.
+
+The geometry helper converts active scene units through `scale_length`. For unit system `NONE` it assumes 1000 mm per Blender unit, rather than treating the otherwise inactive `scale_length` as a physical unit definition. Verify a known physical dimension before relying on that convention. STL verification separately assumes the file's numeric coordinates represent millimeters.
+
+## Revision transaction
+
+Resolve a new destination and assign one stable request ID before the first model mutation. On a successful modeling request, call `save_revision(destination, request_id)` once after checks. Read the helper's current return schema rather than assuming a filename means success. Keep that exact destination and ID for retries.
+
+After a timeout or lost response, call `revision_status(destination, request_id)` first. If it confirms the matching save, reuse it and check which file is active. A fresh save opens the verified revision. A receipt-only retry leaves later unsaved edits untouched; do not create a second revision. If it reports a conflict, failure, or inconclusive status, inspect the live scene and destination and report the uncertain boundary before retrying. Do not replay geometry edits merely because the save result was lost. Never overwrite an existing unrelated file or alter a receipt to force a retry.
+
+Read-only inspection, setup, fit checks, and print checks create no `.blend` revision. Export files and standalone report files require a request for those deliverables. Preserve original revisions and include current unsaved work in a new authorized revision.

@@ -1,0 +1,15 @@
+{
+  "name": "blender-engineering-local",
+  "owner": {
+    "name": "Blender Engineering contributors"
+  },
+  "plugins": [
+    {
+      "name": "blender-engineering",
+      "version": "0.1.0",
+      "description": "Control Blender through the official Blender Lab MCP and use engineering workflows for printable parts.",
+      "source": "./"
+    }
+  ],
+  "description": "Local Blender engineering tools and skills."
+}

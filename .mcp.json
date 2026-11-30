@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "blender_lab": {
+      "type": "stdio",
+      "command": "python",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/scripts/launch_blender_mcp.py"
+      ]
+    }
+  }
+}
