@@ -1,5 +1,7 @@
 # Upstream material
 
+The plugin icon combines the Blender symbol with the Model Context Protocol mark in Blender blue (`#005385`). Source vectors from theSVG: [Blender](https://thesvg.org/icon/blender) and [Model Context Protocol](https://thesvg.org/icon/model-context-protocol).
+
 The unchanged Blender Lab client bundle in `vendor/blender-1.0.3.mcpb` is the runtime this plugin launches. SHA-256: `d6fe04dd17767f7c7fb452142f1f0e6787db575db49f3976a166142683b5b97e`. The archive manifest declares GPL-3.0-or-later. The Blender Lab source headers credit the Blender Authors. See the [GPL license](vendor/licenses/GPL-3.0.txt), the [v1.0.3 release](https://projects.blender.org/lab/blender_mcp/releases/tag/v1.0.3) and [corresponding source](https://projects.blender.org/lab/blender_mcp/src/commit/2cea8d566dde07fbac28a61d698909d69724e853).
 
 The bundle contains excerpts of the [Blender Manual](https://docs.blender.org/manual/en/latest/) by the Blender Documentation Team, licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) or later except where otherwise stated, along with Blender Python API reference material and its original notices.

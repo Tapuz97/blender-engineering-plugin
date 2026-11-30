@@ -1,5 +1,7 @@
 # Blender Engineering
 
+<img src="./assets/icon.svg" width="96" height="96" alt="Blender Engineering icon">
+
 Use the same five engineering skills in Codex, Claude Code, GitHub Copilot CLI, and Copilot Chat in VS Code. The plugin starts the bundled Blender Lab 1.0.3 MCP server and connects to your running Blender session. Each client starts its own stdio process. The clients share one cached runtime and the Blender-side extension.
 
 ## First use
