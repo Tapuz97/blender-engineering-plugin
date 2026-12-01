@@ -123,10 +123,12 @@ def serve():
     from mcp.server.fastmcp import FastMCP
     from mcp.types import ToolAnnotations
     import yaml
+    from interactive_activity import send_observed
     from session_control import SessionControl
 
     control = SessionControl(cache_directory())
     tool_name = ContextVar('blender_engineering_tool', default='')
+    send_endpoint = ContextVar('blender_engineering_endpoint')
 
     class EngineeringServer(FastMCP):
         async def call_tool(self, name, arguments):
@@ -135,29 +137,37 @@ def serve():
                 return await super().call_tool(name, arguments)
             finally:
                 tool_name.reset(token)
-    # Each upstream live tool resolves its destination through this function.
-    # Keep selection local to this MCP process when the agent changes modes.
-    connection.get_connection_params = control.connection_params
+    # The pinned upstream sender consults this function inside each send.
+    # Use the same endpoint for the socket and the local activity log even
+    # when concurrent calls select a different session.
+    connection.get_connection_params = send_endpoint.get
     upstream_send = connection.send_code
 
     def send_with_recovery(code, strict_json):
         name = tool_name.get()
         if name.isidentifier():
             code = f'# Blender Engineering: {name}\n' + code
+        endpoint = control.connection_params()
+        token = send_endpoint.set(endpoint)
         try:
-            return upstream_send(code, strict_json)
+            return send_observed(upstream_send, control.base, endpoint, name, code, strict_json)
         except ConnectionError as error:
             raise ConnectionError(
                 f'{error} Inspect get_blender_session_status, then call start_blender_session '
                 'to open or reconnect Blender. Verify the scene before retrying an edit.'
             ) from error
+        finally:
+            send_endpoint.reset(token)
 
     connection.send_code = send_with_recovery
     prompts = yaml.safe_load(files('blmcp').joinpath('data', 'prompts.yml').read_text(encoding='utf-8'))
-    recovery = ('If Blender is offline, call get_blender_session_status and start_blender_session. '
-                'For background work start headless. If headless cannot start and a visible session '
-                'suits the task, start interactive and follow any returned Blender-side steps. '
-                'Verify the live PID, background flag and filepath before editing.')
+    recovery = ('Use headless Blender by default. Select interactive when the user requests the Blender '
+                'window. Switching from headless displays the working model. For a named saved project pass '
+                'blend_file; to work in an existing UI scene itself pass use_open_window=true. '
+                'If Blender is offline, call get_blender_session_status '
+                'and start_blender_session for the intended mode. Verify the live PID, background flag and '
+                'filepath before editing. The Windows monitor and its preview update locally from scripts. '
+                'No model calls are needed to refresh the preview.')
     server = EngineeringServer('blender-mcp', instructions=str(prompts['initial_instructions']) + '\n\n' + recovery)
     server.add_tool(control.get_blender_session_status, annotations=ToolAnnotations(readOnlyHint=True))
     server.add_tool(control.start_blender_session, annotations=ToolAnnotations(destructiveHint=False))

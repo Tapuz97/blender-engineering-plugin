@@ -5,7 +5,8 @@ from headless_session import file_lock, process_alive, read_session, write_json
 
 
 class MonitorShutdown:
-    def __init__(self, root, directory, token, pid, close_window):
+    def __init__(self, root, directory, token, pid, close_window, *, interactive=False):
+        self.interactive = interactive
         self.root = root
         self.directory = directory
         self.token = token
@@ -38,7 +39,7 @@ class MonitorShutdown:
         self.root.after(150, self._wait)
 
     def _wait(self):
-        if not process_alive(self.pid):
+        if not process_alive(self.pid) or (self.interactive and not (self.directory / f'{self.token}.ready').exists()):
             self.close_window()
             return
         if (self.directory / f'{self.token}.refused').is_file():

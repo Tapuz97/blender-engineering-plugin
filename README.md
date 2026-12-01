@@ -42,9 +42,20 @@ Clone or download this repository, then open its folder in a terminal.
 
 ### 3. Connect to a scene
 
-> Connect to Blender and tell me the scene name and which file is open.
+> Open my saved bracket in Blender and tell me the scene name and dimensions.
 
-On Windows, try **“Start Blender headless. If that fails, open Blender.”** The headless window shows terminal logs and a live preview. Use the eye to hide the preview and the sun or moon to switch themes. Minimize to keep working in the background. Close the window to stop its Blender session. If Blender is already open with the bridge off, click **Start MCP Bridge Server** in the MCP add-on preferences. [View the Windows monitor](assets/session-monitor.png)
+**Headless is the default.** The plugin keeps your Blender scene running between requests. On Windows, a small monitor shows its activity.
+
+Ask **“Show the model you’re editing in Blender”** to see it and continue editing in the UI. If the model has unsaved changes, the plugin opens a working copy. To work on a scene you already have open, say **“Use my open Blender window.”**
+
+| Windows mode | What you see | When you close the activity window |
+| --- | --- | --- |
+| Headless (default) | Activity log and live preview | Stops the worker and bridge. The monitor asks before discarding possible edits. |
+| Interactive | Blender’s UI and the same monitor, with preview hidden | Stops the monitored bridge. Your Blender window and scene stay open. |
+
+The eye toggles the preview. Local scripts refresh it after requests, using no model tokens. Minimize the monitor to keep working. If an existing Blender window needs its bridge enabled, click **Start MCP Bridge Server** in the MCP add-on preferences. [View the monitor](assets/session-monitor.png)
+
+**macOS and Linux:** start the background worker from the plugin directory with `python scripts/headless_session.py run`, then connect from chat.
 
 ## Try it on a part
 

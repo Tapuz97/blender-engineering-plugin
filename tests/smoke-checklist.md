@@ -37,3 +37,9 @@ These are host integration and geometry tests. Hosted model behavior and physica
 Run `python tests/check_headless.py` on Windows. The test starts a disposable background worker, checks that its monitor is visible and its console is hidden, then verifies minimize, restore and shutdown through the window close button, including the unsaved-work guard. It also checks scene retention across three MCP clients, revision persistence and guarded shutdown.
 
 Run `blender --background --factory-startup --python-exit-code 1 --python tests/check_preview.py` to verify that the preview changes with geometry, respects hidden meshes, and preserves the scene state. The Windows monitor screenshot in the README is from a separate test with a 2,882-face bearing mount.
+
+## Interactive Windows monitor
+
+Run `python tests/check_interactive_monitor.py` with the Blender Lab extension installed. It uses a disposable Blender profile and port. The test checks the shared monitor, initial hidden preview, local preview generation, activity log, minimize/restore, and the UI scene after closing the monitor.
+
+Run `python tests/check_scene_handoff.py` to switch from an unsaved headless model to a visible Blender window, verify subsequent edits in that process, and open a separate named project.

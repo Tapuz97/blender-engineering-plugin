@@ -1,4 +1,4 @@
-"""Display a managed headless Blender session's console and evaluated mesh preview."""
+"""Display Blender session activity and an optional evaluated mesh preview."""
 import argparse
 import json
 import os
@@ -8,7 +8,7 @@ import time
 import tkinter as tk
 from tkinter import font as tkfont, ttk
 
-from headless_session import cleanup_stopped_monitor, file_lock, process_alive, write_json
+from headless_session import cleanup_stopped_monitor, file_lock, process_alive, read_session, write_json
 from monitor_shutdown import MonitorShutdown
 from worker_log import read_terminal_log
 
@@ -46,8 +46,9 @@ def native_title_theme(root, dark):
 
 
 class Monitor:
-    def __init__(self, root, directory, token, pid, port):
+    def __init__(self, root, directory, token, pid, port, *, interactive=False):
         self.root = root
+        self.interactive = interactive
         self.directory, self.token, self.pid = directory, token, pid
         self.show_preview = not self.path("preview-hidden").exists()
         self.theme = system_theme(root)
@@ -68,7 +69,7 @@ class Monitor:
         else:
             self.brand = tk.PhotoImage(file=str(ASSETS / "monitor-icon.png"))
             root.iconphoto(True, self.brand)
-        self.shutdown = MonitorShutdown(root, directory, token, pid, self.close)
+        self.shutdown = MonitorShutdown(root, directory, token, pid, self.close, interactive=interactive)
         root.protocol("WM_DELETE_WINDOW", self.shutdown.request)
         root.geometry(f"{min(992, root.winfo_screenwidth() - 32)}x{min(480, root.winfo_screenheight() - 80)}")
         root.minsize(320, 240)
@@ -222,7 +223,11 @@ class Monitor:
             marker.unlink(missing_ok=True)
 
     def update_log(self):
-        value = read_terminal_log(self.directory, self.token)
+        if self.interactive:
+            from interactive_activity import read_activity
+            value = read_activity(self.directory, self.token)
+        else:
+            value = read_terminal_log(self.directory, self.token)
         if value == self.last_log:
             return
         pos = self.log.yview()
@@ -273,7 +278,7 @@ class Monitor:
             self.scale = scale
 
     def poll(self):
-        if not process_alive(self.pid):
+        if not process_alive(self.pid) or (self.interactive and not self.path("ready").exists()):
             self.close()
             return
         show = self.path("show-monitor")
@@ -312,6 +317,10 @@ def main():
     if os.name == "nt":
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("BlenderEngineering.SessionMonitor")
+    state = read_session(args.directory)
+    if not state or (state['token'], state['pid']) != (args.token, args.pid):
+        return
+    interactive = state.get('mode') == 'interactive'
     with file_lock(args.directory / f"{args.token}.monitor.lease"):
         ready = args.directory / f"{args.token}.monitor-ready"
         enabled = args.directory / f"{args.token}.preview-enabled"
@@ -319,12 +328,16 @@ def main():
         enabled.unlink(missing_ok=True)
         try:
             root = tk.Tk()
-            Monitor(root, args.directory, args.token, args.pid, args.port)
+            Monitor(root, args.directory, args.token, args.pid, args.port, interactive=interactive)
             root.mainloop()
         finally:
             enabled.unlink(missing_ok=True)
             ready.unlink(missing_ok=True)
-    cleanup_stopped_monitor(args.directory, args.token)
+    if interactive:
+        from interactive_monitor import cleanup
+        cleanup(args.directory, args.token)
+    else:
+        cleanup_stopped_monitor(args.directory, args.token)
 
 
 if __name__ == "__main__":

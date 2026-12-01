@@ -1,5 +1,6 @@
 """Check headless startup recovery without opening a Blender scene."""
 from io import BufferedReader, BytesIO
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -10,6 +11,7 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import headless_session as sessions
+from session_control import SessionControl
 from worker_log import collect
 
 
@@ -33,6 +35,18 @@ class StartupRecovery(unittest.TestCase):
 
     def start(self, blend=None):
         return sessions.ensure_session("blender", 9877, self.directory, blend)
+
+    def test_default_route_and_explicit_overrides(self):
+        control = SessionControl(self.directory)
+        with patch.dict(os.environ):
+            os.environ.pop("BLENDER_ENGINEERING_MODE", None)
+            with patch.object(control, "_start_headless", return_value={"pid": 1234, "port": 9877}) as start:
+                self.assertEqual(control.connection_params(), ("127.0.0.1", 9877))
+                start.assert_called_once()
+            sessions.write_json(self.directory / "settings.json", {"mode": "interactive"})
+            self.assertEqual(control._configuration()[1], "interactive")
+            os.environ["BLENDER_ENGINEERING_MODE"] = "headless"
+            self.assertEqual(control._configuration()[1], "headless")
 
     def test_bridge_error_takes_precedence_over_generic_exit(self):
         token = uuid.uuid4().hex

@@ -16,6 +16,7 @@ from bpy.app.handlers import persistent
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from headless_session import file_lock, has_lease, write_json
+from handoff_protocol import STATUS_CODE
 
 
 TOOL_ACTIVITY = {
@@ -270,6 +271,16 @@ def serve(base, token):
     requests = 0
     possible_edits = False
     checkpoint = None
+    def disk_checkpoint():
+        if bpy.data.filepath:
+            try:
+                info = Path(bpy.data.filepath).stat()
+                return (bpy.data.filepath, info.st_size, info.st_mtime_ns)
+            except OSError:
+                pass
+        return None
+
+    disk_stamp = disk_checkpoint()
     interrupted = False
     display = SessionDisplay(base, token, port)
 
@@ -284,7 +295,11 @@ def serve(base, token):
         checkpoint = "load"
 
     def traced_execute(code, strict_json):
-        nonlocal requests, possible_edits, checkpoint
+        nonlocal requests, possible_edits, checkpoint, disk_stamp
+        if code == STATUS_CODE:
+            clean = bool(disk_stamp and not possible_edits and not bpy.data.is_dirty
+                         and disk_stamp == disk_checkpoint())
+            return execute(STATUS_CODE + f"\nresult.update(clean={clean!r}, generation={requests})", strict_json)
         requests += 1
         possible_edits = True
         checkpoint = None
@@ -306,6 +321,7 @@ def serve(base, token):
                     log(detail[-1][:600])
             if status == "ok" and checkpoint and checkpoint == final_checkpoint(code):
                 possible_edits = False
+                disk_stamp = disk_checkpoint()
             return response
         finally:
             if flush_terminal:
