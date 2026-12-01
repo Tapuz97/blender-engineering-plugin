@@ -68,6 +68,14 @@ class SessionControl:
         return {"configured_mode": configured, "active_mode": active,
                 "interactive": interactive, "headless": headless}
 
+    def show_blender_monitor(self) -> dict:
+        """Show the activity and optional geometry preview window for the running Windows headless session."""
+        from headless_session import show_monitor
+
+        settings, _ = self._configuration()
+        _, port = headless_options(self.base, settings)
+        return show_monitor(self.base, port)
+
     def start_blender_session(self, mode: Literal["configured", "interactive", "headless"] = "configured") -> dict:
         """Start or reuse Blender and route this client's live modeling tools to it. Use interactive to open Blender when headless startup fails or a Blender window is needed."""
         from interactive_session import open_interactive

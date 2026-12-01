@@ -31,12 +31,12 @@ def control_data(response):
 def discover(client):
     tools = request(client, 2, "tools/list", {})["tools"]
     names = {tool["name"] for tool in tools}
-    assert {"execute_blender_code", "start_blender_session", "get_blender_session_status"} <= names, names
+    assert {"execute_blender_code", "start_blender_session", "get_blender_session_status", "show_blender_monitor"} <= names, names
 
 
 def main():
     if os.name != "nt":
-        sys.exit("This check exercises the Windows persistent console.")
+        sys.exit("This check exercises the Windows headless worker.")
     base = Path(os.environ.get("BLENDER_ENGINEERING_CACHE", Path(os.environ["LOCALAPPDATA"]) / "blender-engineering"))
     with reserve_port() as ui, reserve_port() as blocked:
         port = blocked.getsockname()[1]

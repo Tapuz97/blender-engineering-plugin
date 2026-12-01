@@ -115,6 +115,7 @@ def serve():
     """Register all tools before asking Blender to start or connect."""
     import importlib
     import pkgutil
+    from contextvars import ContextVar
     from importlib.resources import files
 
     import blmcp.tools
@@ -125,12 +126,24 @@ def serve():
     from session_control import SessionControl
 
     control = SessionControl(cache_directory())
+    tool_name = ContextVar('blender_engineering_tool', default='')
+
+    class EngineeringServer(FastMCP):
+        async def call_tool(self, name, arguments):
+            token = tool_name.set(name)
+            try:
+                return await super().call_tool(name, arguments)
+            finally:
+                tool_name.reset(token)
     # Each upstream live tool resolves its destination through this function.
     # Keep selection local to this MCP process when the agent changes modes.
     connection.get_connection_params = control.connection_params
     upstream_send = connection.send_code
 
     def send_with_recovery(code, strict_json):
+        name = tool_name.get()
+        if name.isidentifier():
+            code = f'# Blender Engineering: {name}\n' + code
         try:
             return upstream_send(code, strict_json)
         except ConnectionError as error:
@@ -145,9 +158,10 @@ def serve():
                 'For background work start headless. If headless cannot start and a visible session '
                 'suits the task, start interactive and follow any returned Blender-side steps. '
                 'Verify the live PID, background flag and filepath before editing.')
-    server = FastMCP('blender-mcp', instructions=str(prompts['initial_instructions']) + '\n\n' + recovery)
+    server = EngineeringServer('blender-mcp', instructions=str(prompts['initial_instructions']) + '\n\n' + recovery)
     server.add_tool(control.get_blender_session_status, annotations=ToolAnnotations(readOnlyHint=True))
     server.add_tool(control.start_blender_session, annotations=ToolAnnotations(destructiveHint=False))
+    server.add_tool(control.show_blender_monitor, annotations=ToolAnnotations(destructiveHint=False))
     # Match the pinned Blender Lab server's tool discovery (blmcp.main).
     for module in pkgutil.iter_modules(blmcp.tools.__path__):
         if module.name.endswith('_toolcode') or module.name.startswith('_template_'):
@@ -166,6 +180,9 @@ def main():
     runtime = runtime_directory(base)
     env = os.environ.copy()
     env['BLENDER_ENGINEERING_CACHE'] = str(base.resolve())
+    # Use the launcher's desktop Python for the monitor when uv's own
+    # interpreter lacks the Tcl/Tk libraries.
+    env['BLENDER_ENGINEERING_HOST_PYTHON'] = sys.executable
     # The upstream one-shot CLI helpers use BLENDER_PATH. A bad local setting
     # should surface at tool use and still allow the host to discover recovery.
     try:

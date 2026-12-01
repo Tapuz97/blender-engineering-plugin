@@ -36,7 +36,7 @@ Read-only inspection, setup, fit checks, and print checks create no `.blend` rev
 
 ## Headless setup and connection settings
 
-On Windows, ask the agent to start headless Blender. On macOS or Linux, open a terminal in the plugin folder and run `python scripts/headless_session.py run` before connecting. To start with a saved project, add `--blend "/path/to/part.blend"`. On Windows, use `start` in place of `run` for a separate terminal.
+On Windows, ask the agent to start headless Blender. On macOS or Linux, open a terminal in the plugin folder and run `python scripts/headless_session.py run` before connecting. To start with a saved project, add `--blend "/path/to/part.blend"`. On Windows, `start` opens the Blender Engineering monitor. Use `run` for verbose output in the current terminal. If you close the monitor, ask the agent to show it again or run `python scripts/headless_session.py monitor`. Closing it leaves the worker running. The preview shows evaluated mesh geometry after completed requests. Hide it to pause preview generation.
 
 Run `python scripts/headless_session.py status` to check the worker and `python scripts/headless_session.py stop` to close it. Save the desired revision first. After verifying it on disk, use `stop --discard` only if you intend to discard the in-memory scene. The worker can flag a read-only Python request as a possible edit.
 

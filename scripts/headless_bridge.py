@@ -15,7 +15,144 @@ import bpy
 from bpy.app.handlers import persistent
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from headless_session import file_lock, write_json
+from headless_session import file_lock, has_lease, write_json
+
+
+TOOL_ACTIVITY = {
+    "get_objects_summary": "Inspect scene objects",
+    "get_object_detail_summary": "Inspect object details",
+    "get_blendfile_summary_path_info": "Check the active file",
+    "get_blendfile_summary_datablocks": "Inspect project data",
+    "get_blendfile_summary_missing_files": "Check for missing files",
+    "get_blendfile_summary_of_linked_libraries": "Check linked libraries",
+    "get_blendfile_summary_usage_guess": "Inspect the scene",
+    "render_thumbnail_to_path": "Render a thumbnail",
+    "render_viewport_to_path": "Render a viewport image",
+}
+
+
+def activity_label(code):
+    prefix = "# Blender Engineering: "
+    first = code.partition("\n")[0]
+    if first.startswith(prefix):
+        label = TOOL_ACTIVITY.get(first[len(prefix):].strip())
+        if label:
+            return label
+    if len(code) > 160_000:
+        return "Run a Blender script"
+    try:
+        body = ast.parse(code)
+    except (ValueError, SyntaxError, RecursionError):
+        return "Run a Blender script"
+    # Describe known operations only. Never copy arbitrary code, results or
+    # identifiers from the request into the activity view.
+    labels = {"save_revision": "Save an editable revision", "inspect_mesh": "Measure the mesh",
+              "check_fit": "Check part clearance", "verify_stl": "Verify the STL",
+              "stl_import": "Import an STL", "stl_export": "Export an STL",
+              "open_mainfile": "Open a Blender file", "save_as_mainfile": "Save a Blender file",
+              "primitive_cube_add": "Add a cube", "primitive_cylinder_add": "Add a cylinder",
+              "primitive_uv_sphere_add": "Add a sphere", "modifier_add": "Add a modifier"}
+    activities = set()
+    edits = 0
+    for node in ast.walk(body):
+        if isinstance(node, ast.Call):
+            fn = node.func
+            if isinstance(fn, ast.Attribute):
+                if fn.attr in labels:
+                    activities.add(labels[fn.attr])
+                if (fn.attr.startswith(("primitive_", "modifier_", "extrude_", "boolean_"))
+                        or fn.attr in ("transform_apply", "bevel", "resize", "translate", "rotate")):
+                    edits += 1
+            if isinstance(fn, ast.Subscript) and isinstance(fn.slice, ast.Constant):
+                if isinstance(fn.slice.value, str) and fn.slice.value in labels:
+                    activities.add(labels[fn.slice.value])
+    if edits > 1:
+        return "Model geometry"
+    return activities.pop() if len(activities) == 1 else "Run a Blender script"
+
+
+class SessionDisplay:
+    """Write bounded, transient view state. Monitor failures must never fail a tool."""
+    def __init__(self, base, token, port):
+        self.base = base
+        self.token = token
+        self.port = port
+        self.events = []
+        self.status = "ready"
+        self.requests = 0
+        self.preview_key = None
+        self.next_preview = 0
+        self.preview_status = "hidden"
+        self.preview_detail = ""
+        self.preview_version = 0
+
+    def marker(self, suffix):
+        return self.base / f"{self.token}.{suffix}"
+
+    def publish(self):
+        try:
+            write_json(self.marker("monitor.json"), {
+                "pid": os.getpid(), "port": self.port, "file": bpy.data.filepath,
+                "scene": bpy.context.scene.name, "events": self.events, "status": self.status,
+                "requests": self.requests, "preview_status": self.preview_status,
+                "preview_detail": self.preview_detail, "preview_version": self.preview_version,
+            })
+        except OSError:
+            pass  # A transiently locked cache file can be updated on the next action.
+
+    def event(self, text, kind="info", *, replace=False):
+        entry = {"time": time.strftime("%H:%M:%S"), "text": text, "kind": kind}
+        if replace and self.events:
+            self.events[-1] = entry
+        else:
+            self.events.append(entry)
+            del self.events[:-30]
+        self.publish()
+
+    def refresh_preview(self):
+        try:
+            key = (self.marker("preview-enabled").stat().st_mtime_ns, self.requests)
+        except FileNotFoundError:
+            if self.preview_status != "hidden":
+                self.preview_key = None
+                self.preview_status = "hidden"
+                self.publish()
+            return
+        except OSError:
+            return
+        if key == self.preview_key or time.monotonic() < self.next_preview:
+            return
+        self.preview_key = key
+        try:
+            if not has_lease(self.base, self.token + ".monitor"):
+                self.preview_status = "hidden"
+                self.publish()
+                return
+        except OSError:
+            return
+        self.preview_status = "updating"
+        self.publish()
+        tmp = self.marker("preview.png.tmp")
+        try:
+            from scene_preview import render_preview
+            status, detail, image = render_preview()
+            if image is not None and self.marker("preview-enabled").is_file():
+                tmp.write_bytes(image)
+                tmp.replace(self.marker("preview.png"))
+                self.preview_version += 1
+            self.preview_status, self.preview_detail = status, detail
+        except OSError:
+            self.preview_key = None  # Retry after a reader releases its handle.
+            self.preview_status, self.preview_detail = "unavailable", "Preview is temporarily unavailable."
+        except Exception:
+            self.preview_status, self.preview_detail = "unavailable", "Could not preview this scene."
+        finally:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            self.next_preview = time.monotonic() + 0.8
+            self.publish()
 
 
 def log(message):
@@ -98,6 +235,7 @@ def serve(base, token):
     possible_edits = False
     checkpoint = None
     interrupted = False
+    display = SessionDisplay(base, token, port)
 
     @persistent
     def saved(*_):
@@ -115,6 +253,10 @@ def serve(base, token):
         possible_edits = True
         checkpoint = None
         start = time.monotonic()
+        display.requests = requests
+        display.status = "working"
+        label = activity_label(code)
+        display.event(label)
         log(f"Request {requests} started")
         status = "error"
         try:
@@ -124,7 +266,13 @@ def serve(base, token):
                 possible_edits = False
             return response
         finally:
-            log(f"Request {requests} finished ({status}, {time.monotonic() - start:.2f}s)")
+            elapsed = time.monotonic() - start
+            display.status = "ready"
+            if status == "ok":
+                display.event(f"{label} · {elapsed:.2f}s", "success", replace=True)
+            else:
+                display.event(f"{label} · failed", "error", replace=True)
+            log(f"Request {requests} finished ({status}, {elapsed:.2f}s)")
 
     def interrupt(*_):
         nonlocal interrupted
@@ -157,7 +305,9 @@ def serve(base, token):
         scene = bpy.data.filepath or "(untitled)"
         log(f"Blender {bpy.app.version_string} ready on 127.0.0.1:{port} | PID {os.getpid()} | {scene}")
         log("Waiting for MCP requests. Press Ctrl+C to stop.")
-        write_json(marker("ready"), {"pid": os.getpid(), "port": port, "file": bpy.data.filepath})
+        display.event("Connected to Blender", "success")
+        write_json(marker("ready"), {"pid": os.getpid(), "port": port, "file": bpy.data.filepath,
+                                     "monitor_protocol": 1})
         last_activity = time.monotonic()
         while bridge.is_running():
             stop = marker("stop")
@@ -171,6 +321,7 @@ def serve(base, token):
                 reason = ("Possible unsaved changes. Save the active file, or run "
                           "stop --discard to close this headless session.")
                 log(reason)
+                display.event("Session kept open · possible unsaved changes", "info")
                 write_json(marker("refused"), {"reason": reason})
                 interrupted = False
             if bridge.poll_blocking(timeout=0.5):
@@ -178,7 +329,15 @@ def serve(base, token):
             elif time.monotonic() - last_activity >= 30:
                 log(f"Listening | {requests} requests handled | {bpy.data.filepath or '(untitled)'}")
                 last_activity = time.monotonic()
+            display.refresh_preview()
     finally:
+        display.status = "stopped"
+        display.event("Session stopped")
+        for suffix in ("preview.png", "preview-enabled"):
+            try:
+                marker(suffix).unlink(missing_ok=True)
+            except OSError:
+                pass
         marker("ready").unlink(missing_ok=True)
         signal.signal(signal.SIGINT, signal.SIG_DFL if original_signal is None else original_signal)
         bridge._execute_code = execute

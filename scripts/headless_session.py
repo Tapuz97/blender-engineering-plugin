@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import subprocess
 import sys
@@ -12,6 +13,7 @@ import uuid
 
 
 BRIDGE = Path(__file__).resolve().with_name('headless_bridge.py')
+MONITOR = BRIDGE.with_name('session_monitor.py')
 START_TIMEOUT = 60
 
 
@@ -111,8 +113,17 @@ def read_session(directory):
 
 
 def forget(directory, state):
-    for suffix in ('ready', 'stop', 'refused', 'error', 'lease'):
-        (directory / f'{state["token"]}.{suffix}').unlink(missing_ok=True)
+    token = state['token']
+    # Wait for the monitor to release its lease after the worker exits.
+    deadline = time.monotonic() + 5
+    while has_lease(directory, token + '.monitor'):
+        if time.monotonic() >= deadline:
+            raise RuntimeError('Blender stopped. Close its session monitor, then retry.')
+        time.sleep(0.1)
+    for suffix in ('ready', 'stop', 'refused', 'error', 'lease', 'monitor.json',
+                   'monitor.lease', 'monitor-ready', 'show-monitor', 'preview.png', 'preview.png.tmp',
+                   'preview-enabled', 'preview-hidden'):
+        (directory / f'{token}.{suffix}').unlink(missing_ok=True)
     (directory / 'session.json').unlink(missing_ok=True)
 
 
@@ -175,8 +186,80 @@ def wait_ready(directory, state, child=None):
         if dead:
             raise RuntimeError('Background Blender exited before its bridge was ready. Check the add-on and Blender executable.')
         if time.monotonic() >= deadline:
-            raise TimeoutError(f'Blender is still starting on port {state["port"]}. Check its terminal and retry.')
+            raise TimeoutError(f'Blender is still starting on port {state["port"]}. Check its status and retry.')
         time.sleep(0.1)
+
+
+def launch_windowless(args, env):
+    """Launch a persistent Windows child without inheriting a console or MCP pipes."""
+    options = dict(env=env, close_fds=True, stdin=subprocess.DEVNULL,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    flags = subprocess.CREATE_NO_WINDOW
+    try:
+        return subprocess.Popen(args, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **options)
+    except PermissionError as error:
+        if job_kills_children():
+            raise RuntimeError('This host closes child processes on exit. Use a separate terminal '
+                               'to start the headless session, then reconnect the client.') from error
+        return subprocess.Popen(args, creationflags=flags, **options)
+
+
+def monitor_status(directory, state):
+    token = state['token']
+    if has_lease(directory, token + '.monitor'):
+        try:
+            pid = read_json(directory / f'{token}.monitor-ready')['pid']
+        except FileNotFoundError:
+            return {'status': 'starting'}
+        if process_alive(pid):
+            return {'status': 'open', 'pid': pid}
+    return {'status': 'closed'}
+
+
+def open_monitor(directory, state, ready):
+    if ready.get('monitor_protocol') != 1:
+        return {'status': 'unavailable', 'detail': 'This worker uses the earlier terminal. Save your work '
+                'and stop it when finished. The next headless session will use the monitor.'}
+    if os.name != 'nt':
+        return {'status': 'unavailable', 'detail': 'Use the foreground terminal for this session.'}
+    status = monitor_status(directory, state)
+    if status['status'] != 'closed':
+        return status
+
+    # uv can run the MCP with a minimal Python. The plugin launcher passes
+    # the host Python, which commonly includes the optional tkinter module.
+    candidates = [os.environ.get('BLENDER_ENGINEERING_HOST_PYTHON'), sys.executable,
+                  getattr(sys, '_base_executable', None), shutil.which('python')]
+    token = state['token']
+    for python in dict.fromkeys(exe for exe in candidates if exe):
+        command = [python, str(MONITOR), str(directory.resolve()), token,
+                   '--pid', str(state['pid']), '--port', str(state['port'])]
+        try:
+            child = launch_windowless(command, os.environ.copy())
+        except OSError:
+            continue
+        deadline = time.monotonic() + 12
+        while child.poll() is None:
+            status = monitor_status(directory, state)
+            if status['status'] == 'open':
+                return status
+            if time.monotonic() >= deadline:
+                return {'status': 'starting', 'pid': child.pid}
+            time.sleep(0.1)
+    return {'status': 'unavailable', 'detail': 'Blender is running. Use a Python installation with '
+            'Tcl/Tk, then run python scripts/headless_session.py monitor to open the window.'}
+
+
+def show_monitor(base, port):
+    directory = session_directory(base, port)
+    with file_lock(directory / 'manager.lock', START_TIMEOUT + 15):
+        state = read_session(directory)
+        if state_of(directory, state) == 'stopped':
+            raise RuntimeError('Start a headless Blender session before opening its monitor.')
+        info = open_monitor(directory, state, wait_ready(directory, state))
+        if info['status'] == 'open':
+            (directory / f'{state["token"]}.show-monitor').touch()
+        return info
 
 
 def start_session(executable, port, base, blend, foreground):
@@ -190,7 +273,10 @@ def start_session(executable, port, base, blend, foreground):
         if state_of(directory, state) != 'stopped':
             if blend is not None and (not state['initial_file'] or Path(state['initial_file']) != blend):
                 raise RuntimeError('This port already has a session started with another scene. Save and stop it first.')
-            return wait_ready(directory, state), None
+            ready = wait_ready(directory, state)
+            if ready.get('monitor_protocol') == 1:
+                ready['monitor'] = monitor_status(directory, state)
+            return ready, None
         if state:
             forget(directory, state)
         if not foreground and os.name != 'nt':
@@ -203,25 +289,16 @@ def start_session(executable, port, base, blend, foreground):
         if blend:
             args.append(str(blend))
         args.extend(['--python-exit-code', '1', '--python', str(BRIDGE)])
-        flags = subprocess.CREATE_NEW_CONSOLE if os.name == 'nt' and not foreground else 0
-        # Keep transport pipes out of the Blender console. A new Windows
-        # console obtains fresh standard handles when none are supplied here.
-        if flags:
-            try:
-                child = subprocess.Popen(args, env=env, close_fds=True,
-                                         creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB)
-            except PermissionError as error:
-                if job_kills_children():
-                    raise RuntimeError(
-                        'This host closes child processes on exit. Start python scripts/headless_session.py '
-                        'run in a separate terminal, then reconnect the client.'
-                    ) from error
-                child = subprocess.Popen(args, env=env, close_fds=True, creationflags=flags)
+        if os.name == 'nt' and not foreground:
+            child = launch_windowless(args, env)
         else:
             child = subprocess.Popen(args, env=env, close_fds=True)
         state = {'token': token, 'pid': child.pid, 'port': port, 'initial_file': str(blend or '')}
         write_json(directory / 'session.json', state)
-        return wait_ready(directory, state, child), child
+        ready = wait_ready(directory, state, child)
+        if not foreground:
+            ready['monitor'] = open_monitor(directory, state, ready)
+        return ready, child
 
 
 def ensure_session(executable, port, base, blend=None):
@@ -239,7 +316,8 @@ def session_status(base, port):
             if state:
                 forget(directory, state)
             return {'status': status, 'port': port}
-        return {'status': status, 'port': port, 'pid': state['pid'], 'initial_file': state['initial_file']}
+        return {'status': status, 'port': port, 'pid': state['pid'], 'initial_file': state['initial_file'],
+                'monitor': monitor_status(directory, state)}
 
 
 def stop_session(base, port, discard=False):
@@ -260,7 +338,7 @@ def stop_session(base, port, discard=False):
             if refused.exists():
                 raise RuntimeError(read_json(refused)['reason'])
             if time.monotonic() >= deadline:
-                raise TimeoutError('Stop is queued. Check the Blender terminal for an active request.')
+                raise TimeoutError('Stop is queued. Check the session monitor or foreground terminal for an active request.')
             time.sleep(0.1)
         forget(directory, state)
 
@@ -270,9 +348,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     for name in ('start', 'run'):
-        command = commands.add_parser(name, help='open a dedicated console' if name == 'start' else 'use this terminal')
+        command = commands.add_parser(name, help='open the session monitor' if name == 'start' else 'use this terminal')
         command.add_argument('--blend', type=Path, help='initial .blend file for a new session')
     commands.add_parser('status')
+    commands.add_parser('monitor', help='show the monitor for the current headless session')
     stop = commands.add_parser('stop')
     stop.add_argument('--discard', action='store_true', help='stop even when the scene has unsaved changes')
     args = parser.parse_args()
@@ -280,12 +359,18 @@ def main():
     executable, port = headless_options(base)
     if args.command == 'status':
         print(json.dumps(session_status(base, port)))
+    elif args.command == 'monitor':
+        result = show_monitor(base, port)
+        print(json.dumps(result))
+        return int(result['status'] == 'unavailable')
     elif args.command == 'stop':
         stop_session(base, port, args.discard)
         print(f'Headless session stopped on port {port}.')
     else:
         data, child = start_session(executable, port, base, args.blend, args.command == 'run')
         print(f'Headless Blender ready on 127.0.0.1:{port} (PID {data["pid"]}).', flush=True)
+        if data.get('monitor', {}).get('detail'):
+            print(data['monitor']['detail'], flush=True)
         if args.command == 'run' and child is not None:
             while True:
                 try:

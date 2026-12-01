@@ -1,6 +1,6 @@
 ---
 name: blender-setup
-description: Start or reconnect to Blender in a visible UI or a persistent headless session with a verbose terminal, identify the live scene, and diagnose the Blender Lab MCP bridge.
+description: Start or reconnect to Blender in a visible UI or a persistent headless session with a Windows activity and preview window, identify the live scene, and diagnose the Blender Lab MCP bridge.
 ---
 
 # Blender setup
@@ -40,7 +40,7 @@ When Blender is closed or the bridge is offline, search the host's tool catalog 
 
 ## Headless sessions
 
-Use the headless startup tool to select a persistent background worker in the current client. To preload an explicit saved file, run `python scripts/headless_session.py start --blend PATH` from the plugin directory before selecting headless. With no existing worker, startup uses Blender's startup scene. Verify `background`, PID and filepath through the live tool before editing.
+Use the headless startup tool to select a persistent background worker in the current client. On Windows, a new worker opens the Blender Engineering monitor. Use `show_blender_monitor` when the user asks to reopen the window. The optional geometry preview refreshes after completed requests. A worker started by an older plugin keeps its original terminal until the user saves their work and starts a new session. To preload an explicit saved file, run `python scripts/headless_session.py start --blend PATH` from the plugin directory before selecting headless. With no existing worker, startup uses Blender's startup scene. Verify `background`, PID and filepath through the live tool before editing.
 
 Headless Blender owns a separate scene. Unsaved UI edits exist in the original Blender process. Keep working in that process when those edits are needed, or use a user-approved saved revision. A second client can reconnect to the same headless worker. Check the active file again between requests, especially after another client uses it. Use the live execution tool for persistent changes. The CLI execution tool launches a separate disposable Blender process.
 

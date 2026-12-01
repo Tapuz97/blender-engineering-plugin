@@ -34,4 +34,6 @@ These are host integration and geometry tests. Hosted model behavior and physica
 
 ## Persistent headless worker
 
-Run `python tests/check_headless.py` on Windows after installing Blender Lab and the launcher prerequisites. The test selects an unused loopback port and creates a disposable scene. On Blender 5.2.2 LTS, three independent stdio clients reused a single background Blender PID. A 25 mm cube survived disconnect and revision reopen, a receipt retry preserved the file hash, and an ordinary stop refused possible unsaved work. The test explicitly reloads the saved fixture before clean shutdown. Separate Windows checks confirmed a visible console with actual request start/finish lines, concurrent starts sharing one PID, and refusal to use a port already bound by another service.
+Run `python tests/check_headless.py` on Windows. The test starts a disposable background worker, checks that its monitor is visible and its console is hidden, then minimizes, restores, closes and reopens the monitor. It also checks scene retention across three MCP clients, revision persistence and guarded shutdown.
+
+Run `blender --background --factory-startup --python-exit-code 1 --python tests/check_preview.py` to verify that the preview changes with geometry, respects hidden meshes, and preserves the scene state. The Windows monitor screenshot in the README is from a separate test with a 2,882-face bearing mount.
