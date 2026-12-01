@@ -158,7 +158,10 @@ class SessionDisplay:
 
 
 def log(message):
-    print(f"[{time.strftime('%H:%M:%S')}] {message}", flush=True)
+    try:
+        print(f"[{time.strftime('%H:%M:%S')}] {message}", flush=True)
+    except OSError:
+        pass  # A lost terminal or log reader must not interrupt scene work.
 
 
 def configure_terminal_pipe():
@@ -166,7 +169,12 @@ def configure_terminal_pipe():
     if os.name != "nt" or not os.environ.get("BLENDER_ENGINEERING_TERMINAL_LOG"):
         return None
     for stream in (sys.stdout, sys.stderr):
-        stream.reconfigure(encoding="utf-8", errors="backslashreplace", line_buffering=True)
+        configure = getattr(stream, "reconfigure", None)
+        if configure:
+            try:
+                configure(encoding="utf-8", errors="backslashreplace", line_buffering=True)
+            except (ValueError, OSError):
+                pass
     import ctypes
     try:
         crt = ctypes.CDLL("ucrtbase.dll")

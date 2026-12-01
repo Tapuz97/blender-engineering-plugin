@@ -319,6 +319,14 @@ def start_session(executable, port, base, blend, foreground):
                         raise RuntimeError('Could not initialize the headless Blender terminal log.')
                     time.sleep(0.05)
                 child = launch_windowless(args, env, stdout=reader.stdin, stderr=subprocess.STDOUT)
+            except (OSError, RuntimeError):
+                # The worker never inherited the pipe. EOF releases the lease
+                # so this abandoned start cannot leave collector files behind.
+                reader.stdin.close()
+                reader.wait(timeout=5)
+                for suffix in ('terminal.lease', 'terminal.0', 'terminal.1'):
+                    (directory / f'{token}.{suffix}').unlink(missing_ok=True)
+                raise
             finally:
                 reader.stdin.close()
         else:
