@@ -33,3 +33,11 @@ Resolve a new destination and assign one stable request ID before the first mode
 After a timeout or lost response, call `revision_status(destination, request_id)` first. If it confirms the matching save, reuse it and check which file is active. A fresh save opens the verified revision. A receipt-only retry leaves later unsaved edits untouched; do not create a second revision. If it reports a conflict, failure, or inconclusive status, inspect the live scene and destination and report the uncertain boundary before retrying. Do not replay geometry edits merely because the save result was lost. Never overwrite an existing unrelated file or alter a receipt to force a retry.
 
 Read-only inspection, setup, fit checks, and print checks create no `.blend` revision. Export files and standalone report files require a request for those deliverables. Preserve original revisions and include current unsaved work in a new authorized revision.
+
+## Headless setup and connection settings
+
+On Windows, ask the agent to start headless Blender. On macOS or Linux, open a terminal in the plugin folder and run `python scripts/headless_session.py run` before connecting. To start with a saved project, add `--blend "/path/to/part.blend"`. On Windows, use `start` in place of `run` for a separate terminal.
+
+Run `python scripts/headless_session.py status` to check the worker and `python scripts/headless_session.py stop` to close it. Save the desired revision first. After verifying it on disk, use `stop --discard` only if you intend to discard the in-memory scene. The worker can flag a read-only Python request as a possible edit.
+
+For a persistent default, add `"mode": "headless"` to `settings.json` in the plugin cache and reconnect the client. The cache is at `%LOCALAPPDATA%/blender-engineering` on Windows and `$XDG_CACHE_HOME/blender-engineering` (or `~/.cache/blender-engineering`) elsewhere. Optional settings are `blender_path` (absolute executable path), `port` (interactive, default 9876), and `headless_port` (default 9877). The interactive port must match the add-on. Use distinct ports for each mode. Hosts that forward environment variables can override these defaults with `BLENDER_ENGINEERING_CACHE`, `BLENDER_ENGINEERING_MODE`, and `BLENDER_ENGINEERING_HEADLESS_PORT`.
