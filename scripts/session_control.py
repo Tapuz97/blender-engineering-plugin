@@ -69,7 +69,7 @@ class SessionControl:
                 "interactive": interactive, "headless": headless}
 
     def show_blender_monitor(self) -> dict:
-        """Show the activity and optional geometry preview window for the running Windows headless session."""
+        """Show the terminal logs and optional live preview for the running Windows headless session."""
         from headless_session import show_monitor
 
         settings, _ = self._configuration()

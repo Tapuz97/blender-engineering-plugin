@@ -1,4 +1,4 @@
-"""Native monitor for a single headless Blender worker. Closing it detaches the view."""
+"""Display a managed headless Blender session's console and evaluated mesh preview."""
 import argparse
 import json
 import os
@@ -6,100 +6,100 @@ from pathlib import Path
 import sys
 import time
 import tkinter as tk
-from tkinter import ttk
+from tkinter import font as tkfont, ttk
 
-from headless_session import file_lock, process_alive, write_json
-
-
-PAPER = "#ffffff"
-BACK = "#f3f5f6"
-INK = "#18282e"
-MUTED = "#52656c"
-BORDER = "#d7dfe1"
-PREVIEW = "#eef2f5"
-FONT = "Segoe UI" if os.name == "nt" else "TkDefaultFont"
+from headless_session import cleanup_stopped_monitor, file_lock, process_alive, write_json
+from monitor_shutdown import MonitorShutdown
+from worker_log import read_terminal_log
 
 
-def label(parent, text, size=10, *, bold=False, color=INK, bg=PAPER, **options):
-    return tk.Label(parent, text=text, font=(FONT, size, "bold" if bold else "normal"),
-                    fg=color, bg=bg, anchor="w", **options)
+ASSETS = Path(__file__).resolve().parents[1] / "assets"
+PALETTES = {
+    "light": dict(header="#fafafa", terminal="#ffffff", preview="#eef2f5", line="#d9dcde",
+                  ink="#202327", secondary="#495158", hover="#e7e9eb", focus="#9d4b1b"),
+    "dark": dict(header="#202123", terminal="#18191a", preview="#202427", line="#36383a",
+                 ink="#e5e6e7", secondary="#bcc1c5", hover="#343638", focus="#e5a072"),
+}
+
+
+def system_theme(root):
+    if os.name == "nt":
+        import winreg
+        key = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as prefs:
+                return "light" if winreg.QueryValueEx(prefs, "AppsUseLightTheme")[0] else "dark"
+        except OSError:
+            pass
+    r, g, b = root.winfo_rgb("SystemWindow" if os.name == "nt" else root.cget("background"))
+    return "light" if (r + g + b) / 3 >= 32768 else "dark"
+
+
+def native_title_theme(root, dark):
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        enabled = wintypes.BOOL(dark)
+        hwnd = ctypes.windll.user32.GetParent(root.winfo_id())
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(wintypes.HWND(hwnd), 20,
+                                                   ctypes.byref(enabled), ctypes.sizeof(enabled))
 
 
 class Monitor:
     def __init__(self, root, directory, token, pid, port):
         self.root = root
         self.directory, self.token, self.pid = directory, token, pid
-        self.started = time.monotonic()
-        self.state = {}
-        self.events = None
-        self.last_state = self.last_image = None
-        self.image = self.original = None
-        self.scale = None
         self.show_preview = not self.path("preview-hidden").exists()
+        self.theme = system_theme(root)
+        self.follow_system = True
+        self.theme_checked = time.monotonic()
         self.closed = False
+        self.last_log = ""
+        self.last_stamp = None
+        self.original = self.scaled = self.scale = None
+        self.layout_signature = None
 
-        root.title("Blender Engineering — Headless session")
-        root.configure(bg=BACK)
-        root.protocol("WM_DELETE_WINDOW", self.close)
-        root.columnconfigure(0, weight=1)
-        root.rowconfigure(2, weight=1)
+        root.title("Blender Engineering")
+        self.brand = tk.PhotoImage(file=str(ASSETS / "monitor-icon.png"))
+        root.iconphoto(True, self.brand)
+        self.shutdown = MonitorShutdown(root, directory, token, pid, self.close)
+        root.protocol("WM_DELETE_WINDOW", self.shutdown.request)
+        root.geometry(f"{min(992, root.winfo_screenwidth() - 32)}x{min(480, root.winfo_screenheight() - 80)}")
+        root.minsize(320, 240)
 
-        header = tk.Frame(root, bg=PAPER, padx=20, pady=11)
-        header.grid(row=0, column=0, sticky="ew")
-        header.columnconfigure(1, weight=1)
-        icon = tk.PhotoImage(file=str(Path(__file__).resolve().parents[1] / "assets" / "monitor-icon.png"))
-        root.iconphoto(True, icon)
-        self.brand = icon.subsample(max(1, round(icon.width() / 44)))
-        tk.Label(header, image=self.brand, bg=PAPER).grid(row=0, column=0, rowspan=2, padx=(0, 10))
-        label(header, "Blender Engineering", 14, bold=True).grid(row=0, column=1, sticky="sw")
-        label(header, "Headless session", 9, color=MUTED).grid(row=1, column=1, sticky="nw")
-        self.toggle = tk.Button(header, command=self.toggle_preview, font=(FONT, 10),
-                                bg="#e8eff1", fg="#194558", activebackground="#d9e7eb",
-                                activeforeground=INK, relief="flat", bd=0, padx=12, pady=6,
-                                cursor="hand2", highlightthickness=1, highlightcolor="#327999")
-        self.toggle.grid(row=0, column=2, rowspan=2)
+        self.logs_pane, self.log_bar, self.log_title = self.pane("Terminal logs")
+        families = set(tkfont.families(root))
+        log_font = next((f for f in ("Cascadia Mono", "Consolas") if f in families), None)
+        self.log = tk.Text(self.logs_pane, width=1, height=1, font=(log_font, 10) if log_font else "TkFixedFont",
+                           borderwidth=0, highlightthickness=0, padx=16, pady=12,
+                           spacing1=2, spacing3=2, wrap="word", state="disabled", takefocus=True)
+        self.log.grid(row=1, column=0, sticky="nsew")
+        self.style = ttk.Style(root)
+        self.style.theme_use("clam")
+        self.scroll = ttk.Scrollbar(self.logs_pane, orient="vertical", command=self.log.yview,
+                                    style="Monitor.Vertical.TScrollbar", takefocus=False)
+        self.scroll.grid(row=1, column=1, sticky="ns")
+        self.log.configure(yscrollcommand=self.set_scroll)
 
-        summary = tk.Frame(root, bg=BACK)
-        summary.grid(row=1, column=0, sticky="ew", padx=20, pady=(17, 13))
-        summary.columnconfigure(0, weight=1)
-        self.scene = label(summary, "Connecting to Blender…", 19, bold=True, bg=BACK)
-        self.scene.grid(row=0, column=0, sticky="ew")
-        self.file = label(summary, "", 10, color=MUTED, bg=BACK)
-        self.file.grid(row=1, column=0, sticky="ew")
-        self.badge = label(summary, "Connecting", 10, bold=True, padx=9, pady=4)
-        self.badge.grid(row=0, column=1, rowspan=2, padx=(8, 0))
+        self.view_pane, self.view_bar, self.view_title = self.pane("Live preview")
+        self.picture = tk.Label(self.view_pane, width=1, height=1, highlightthickness=0, bd=0)
+        self.picture.grid(row=1, column=0, sticky="nsew")
+        self.picture.bind("<Configure>", lambda _: self.fit_preview())
+        self.tools = tk.Frame(root, borderwidth=0)
+        self.theme_button = self.icon_button("theme", self.toggle_theme)
+        self.eye_button = self.icon_button("preview", self.toggle_preview)
+        self.atlas = tk.PhotoImage(file=str(ASSETS / "monitor-controls.png"))
+        self.icons = {}
+        for row, theme in enumerate(("light", "dark")):
+            for col, name in enumerate(("sun", "moon", "eye", "eye-off")):
+                image = tk.PhotoImage(width=18, height=18)
+                image.tk.call(str(image), "copy", str(self.atlas), "-from", col * 36, row * 36,
+                              (col + 1) * 36, (row + 1) * 36, "-subsample", 2, 2)
+                self.icons[theme, name] = image
 
-        self.body = tk.Frame(root, bg=BACK)
-        self.body.grid(row=2, column=0, sticky="nsew", padx=20)
-        self.body.rowconfigure(0, weight=1)
-        self.body.columnconfigure(0, weight=1)
-        activity = self.card("Activity", 0)
-        self.timeline = tk.Canvas(activity, width=260, height=170, bg=PAPER,
-                                  highlightthickness=0, yscrollincrement=14)
-        self.timeline.grid(row=1, column=0, sticky="nsew", padx=(15, 3), pady=(0, 12))
-        self.scrollbar = ttk.Scrollbar(activity, command=self.timeline.yview)
-        self.scrollbar.grid(row=1, column=1, sticky="ns", pady=(0, 12))
-        self.timeline.configure(yscrollcommand=self.set_scrollbar)
-        self.timeline.bind("<Configure>", lambda _: self.draw_events())
-        self.timeline.bind("<MouseWheel>", self.scroll)
-        self.timeline.bind("<Button-4>", lambda _: self.timeline.yview_scroll(-3, "units"))
-        self.timeline.bind("<Button-5>", lambda _: self.timeline.yview_scroll(3, "units"))
-
-        self.preview = self.card("Scene preview", 1)
-        self.picture = tk.Label(self.preview, bg=PREVIEW, fg=MUTED,
-                                font=(FONT, 10), wraplength=360, anchor="center")
-        self.picture.grid(row=1, column=0, sticky="nsew", padx=10, pady=(0, 4))
-        self.picture.bind("<Configure>", lambda _: self.fit_image())
-        self.caption = label(self.preview, "", 9, color=MUTED, wraplength=450)
-        self.caption.grid(row=2, column=0, sticky="ew", padx=12, pady=(0, 6))
-
-        footer = tk.Frame(root, bg=BACK)
-        footer.grid(row=3, column=0, sticky="ew", padx=20, pady=9)
-        label(footer, f"Local session  ·  Port {port}", 9, color=MUTED, bg=BACK).pack(side="left")
-        label(footer, "Blender keeps running when this window closes.", 9,
-              color=MUTED, bg=BACK).pack(side="right")
-
-        self.apply_layout()
+        root.bind("<Configure>", self.on_resize)
+        self.layout(992)
+        self.apply_theme()
         self.poll()
         if not self.closed:
             root.after_idle(lambda: write_json(self.path("monitor-ready"), {"pid": os.getpid()}))
@@ -107,31 +107,94 @@ class Monitor:
     def path(self, suffix):
         return self.directory / f"{self.token}.{suffix}"
 
-    def card(self, heading, column):
-        frame = tk.Frame(self.body, bg=PAPER, highlightthickness=1, highlightbackground=BORDER)
-        frame.grid(row=0, column=column, sticky="nsew", padx=(12 if column else 0, 0))
-        frame.columnconfigure(0, weight=1)
-        frame.rowconfigure(1, weight=1)
-        label(frame, heading, 12, bold=True).grid(row=0, column=0, sticky="w", padx=14, pady=(12, 9))
-        return frame
+    def pane(self, title):
+        panel = tk.Frame(self.root, bd=0)
+        panel.columnconfigure(0, weight=1)
+        panel.rowconfigure(1, weight=1)
+        bar = tk.Frame(panel, height=48, bd=0)
+        bar.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 1))
+        bar.grid_propagate(False)
+        bar.columnconfigure(0, weight=1)
+        bar.rowconfigure(0, weight=1)
+        heading = tk.Label(bar, text=title, font=("Segoe UI Semibold", 11), bd=0, anchor="w")
+        heading.grid(row=0, column=0, sticky="w", padx=(16, 0))
+        return panel, bar, heading
 
-    def apply_layout(self):
+    def icon_button(self, name, callback):
+        button = tk.Button(self.tools, name=name, command=callback, relief="flat", overrelief="flat",
+                           highlightthickness=1, bd=0, width=30, height=30, padx=0, pady=0,
+                           cursor="hand2", takefocus=True, compound="none")
+        button.pack(side="left", padx=2)
+        button.bind("<Return>", lambda _: button.invoke())
+        button.bind("<Enter>", lambda _: button.configure(bg=PALETTES[self.theme]["hover"]))
+        button.bind("<Leave>", lambda _: button.configure(bg=PALETTES[self.theme]["header"]))
+        return button
+
+    def on_resize(self, event):
+        if event.widget is self.root:
+            self.layout(event.width)
+
+    def layout(self, width):
+        stacked = self.show_preview and width < 704
+        signature = self.show_preview, stacked
+        if signature == self.layout_signature:
+            return
+        self.layout_signature = signature
+        self.root.columnconfigure(0, weight=1 if stacked or not self.show_preview else 12, uniform="panes")
+        self.root.columnconfigure(1, weight=13 if self.show_preview and not stacked else 0,
+                                  uniform="panes" if self.show_preview and not stacked else "")
+        self.root.rowconfigure(0, weight=1)
+        self.root.rowconfigure(1, weight=1 if stacked else 0)
+        self.logs_pane.grid(row=0, column=0, sticky="nsew")
         if self.show_preview:
-            self.preview.grid()
-            self.body.columnconfigure(1, weight=0, minsize=516)
-            self.path("preview-enabled").touch()
-            self.toggle.configure(text="Hide preview")
-            self.root.minsize(820, 445)
-            self.root.geometry(f"932x{min(655, max(445, self.root.winfo_screenheight() - 90))}")
+            self.view_pane.grid(row=1 if stacked else 0, column=0 if stacked else 1, sticky="nsew",
+                                padx=(0 if stacked else 1, 0), pady=(1 if stacked else 0, 0))
         else:
-            self.path("preview-enabled").unlink(missing_ok=True)
-            self.preview.grid_remove()
-            self.body.columnconfigure(1, weight=0, minsize=0)
-            self.picture.configure(image="")
-            self.image = self.original = self.last_image = self.scale = None
-            self.toggle.configure(text="Show preview")
-            self.root.minsize(510, 340)
-            self.root.geometry("584x440")
+            self.view_pane.grid_remove()
+        bar = self.view_bar if self.show_preview and not stacked else self.log_bar
+        self.tools.grid(in_=bar, row=0, column=1, sticky="e", padx=(8, 12))
+
+    def set_scroll(self, start, end):
+        self.scroll.set(start, end)
+        if float(start) <= 0 and float(end) >= 1:
+            self.scroll.grid_remove()
+        else:
+            self.scroll.grid()
+
+    def apply_theme(self):
+        c = PALETTES[self.theme]
+        self.root.configure(bg=c["line"])
+        for panel, bar, title in ((self.logs_pane, self.log_bar, self.log_title),
+                                  (self.view_pane, self.view_bar, self.view_title)):
+            panel.configure(bg=c["line"])
+            bar.configure(bg=c["header"])
+            title.configure(bg=c["header"], fg=c["ink"])
+        self.log.configure(bg=c["terminal"], fg=c["ink"], selectbackground=c["secondary"],
+                           selectforeground=c["header"], insertbackground=c["ink"])
+        self.picture.configure(bg=c["preview"])
+        self.tools.configure(bg=c["header"])
+        self.style.configure("Monitor.Vertical.TScrollbar", troughcolor=c["terminal"], background=c["line"],
+                             bordercolor=c["terminal"], darkcolor=c["line"], lightcolor=c["line"],
+                             arrowcolor=c["secondary"], arrowsize=12)
+        self.style.map("Monitor.Vertical.TScrollbar", background=[("active", c["secondary"])])
+        for button in (self.theme_button, self.eye_button):
+            button.configure(bg=c["header"], activebackground=c["hover"], highlightcolor=c["focus"],
+                             highlightbackground=c["header"])
+        dark = self.theme == "dark"
+        self.theme_button.configure(image=self.icons[self.theme, "sun" if dark else "moon"],
+                                    text="Use light theme" if dark else "Use dark theme")
+        self.update_eye()
+        self.root.after_idle(lambda: native_title_theme(self.root, dark))
+        self.request_preview()
+
+    def toggle_theme(self):
+        self.follow_system = False
+        self.theme = "light" if self.theme == "dark" else "dark"
+        self.apply_theme()
+
+    def update_eye(self):
+        self.eye_button.configure(image=self.icons[self.theme, "eye" if self.show_preview else "eye-off"],
+                                  text="Hide preview" if self.show_preview else "Show preview")
 
     def toggle_preview(self):
         self.show_preview = not self.show_preview
@@ -139,85 +202,69 @@ class Monitor:
             self.path("preview-hidden").unlink(missing_ok=True)
         else:
             self.path("preview-hidden").touch()
-        self.apply_layout()
-        self.draw_preview()
+        self.layout(self.root.winfo_width())
+        self.update_eye()
+        self.request_preview()
 
-    def scroll(self, event):
-        self.timeline.yview_scroll(-1 if event.delta > 0 else 1, "units")
-
-    def set_scrollbar(self, start, end):
-        self.scrollbar.set(start, end)
-        if float(start) <= 0 and float(end) >= 1:
-            self.scrollbar.grid_remove()
+    def request_preview(self):
+        self.clear_image()
+        marker = self.path("preview-enabled")
+        if self.show_preview:
+            marker.write_text(self.theme, encoding="ascii")
+            self.request_stamp = marker.stat().st_mtime_ns
         else:
-            self.scrollbar.grid()
+            marker.unlink(missing_ok=True)
 
-    def draw_events(self):
-        c = self.timeline
-        c.delete("all")
-        y = 6
-        for entry in reversed(self.events or []):
-            color = {"success": "#21915f", "error": "#ba441c"}.get(entry.get("kind"), "#487487")
-            c.create_oval(1, y + 6, 9, y + 14, fill=color, outline="")
-            item = c.create_text(20, y, text=entry.get("text", ""), anchor="nw", fill=INK,
-                                 width=max(100, c.winfo_width() - 27), font=(FONT, 10))
-            y = c.bbox(item)[3] + 1
-            c.create_text(20, y, text=entry.get("time", ""), anchor="nw", fill=MUTED, font=(FONT, 9))
-            y += 31
-        if not self.events:
-            c.create_text(2, 8, anchor="nw", text="Waiting for activity…", fill=MUTED, font=(FONT, 10))
-        c.configure(scrollregion=(0, 0, c.winfo_width(), max(y, c.winfo_height())))
+    def update_log(self):
+        value = read_terminal_log(self.directory, self.token)
+        if value == self.last_log:
+            return
+        pos = self.log.yview()
+        follow = not self.last_log or not pos or pos[1] >= 0.999
+        self.log.configure(state="normal")
+        if value.startswith(self.last_log):
+            self.log.insert("end", value[len(self.last_log):])
+        else:
+            self.log.delete("1.0", "end")
+            self.log.insert("1.0", value)
+            if not follow and pos:
+                self.log.yview_moveto(pos[0])
+        self.log.configure(state="disabled")
+        if follow:
+            self.log.see("end")
+        self.last_log = value
+
+    def clear_image(self):
+        self.picture.configure(image="")
+        self.original = self.scaled = self.last_stamp = self.scale = None
 
     def draw_preview(self):
         if not self.show_preview:
             return
-        state = self.state.get("preview_status", "updating")
-        detail = self.state.get("preview_detail", "")
-        if state in ("ready", "limited", "updating") and self.state.get("preview_version", 0):
-            path = self.path("preview.png")
-            try:
-                stamp = path.stat().st_mtime_ns
-                if self.last_image != stamp:
-                    self.original = tk.PhotoImage(file=str(path))
-                    self.last_image, self.scale = stamp, None
-                    self.fit_image()
-                self.caption.configure(text=detail or "Evaluated mesh geometry")
-                return
-            except (OSError, tk.TclError):
-                pass
-        message = {"empty": "No mesh geometry in this scene.", "unavailable": "Preview unavailable."}
-        self.picture.configure(image="", text=detail or message.get(state, "Preparing preview…"))
-        self.image = self.original = self.last_image = self.scale = None
-        self.caption.configure(text="")
+        state = json.loads(self.path("monitor.json").read_text(encoding="utf-8"))
+        if state.get("preview_status") not in ("ready", "limited", "updating"):
+            if self.original is not None:
+                self.clear_image()
+            return
+        image_path = self.path("preview.png")
+        stamp = image_path.stat().st_mtime_ns
+        if stamp >= self.request_stamp and stamp != self.last_stamp:
+            self.original = tk.PhotoImage(file=str(image_path))
+            self.last_stamp, self.scale = stamp, None
+            self.fit_preview()
 
-    def fit_image(self):
+    def fit_preview(self):
         if self.original is None or not self.show_preview:
             return
         ratio = min(self.picture.winfo_width() / self.original.width(),
                     self.picture.winfo_height() / self.original.height())
-        steps = ((1, 1), (4, 5), (3, 4), (2, 3), (1, 2), (1, 3), (1, 4))
-        scale = next((step for step in steps if step[0] / step[1] <= ratio), steps[-1])
+        steps = ((2, 1), (3, 2), (1, 1), (4, 5), (3, 4), (2, 3), (1, 2), (1, 3), (1, 4))
+        scale = next((v for v in steps if v[0] / v[1] <= ratio), steps[-1])
         if scale != self.scale:
             up, down = scale
-            img = self.original if scale == (1, 1) else self.original.zoom(up).subsample(down)
-            self.picture.configure(image=img, text="")
-            self.image, self.scale = img, scale
-
-    def update(self, state):
-        self.state = state
-        self.scene.configure(text=state.get("scene") or "Blender scene")
-        file = state.get("file", "")
-        self.file.configure(text=Path(file).name if file else "Unsaved Blender scene")
-        status = state.get("status", "ready")
-        badge = {"ready": ("●  Ready", "#dcefe5", "#14663d"),
-                 "working": ("●  Working", "#fff0d7", "#865015"),
-                 "stopped": ("●  Stopped", "#eaeeee", MUTED)}
-        text, bg, fg = badge.get(status, (status.title(), "#eaeeee", MUTED))
-        self.badge.configure(text=text, bg=bg, fg=fg)
-        if self.events != state.get("events", []):
-            self.events = state.get("events", [])
-            self.draw_events()
-        self.draw_preview()
+            self.scaled = self.original if scale == (1, 1) else self.original.zoom(up).subsample(down)
+            self.picture.configure(image=self.scaled)
+            self.scale = scale
 
     def poll(self):
         if not process_alive(self.pid):
@@ -228,16 +275,18 @@ class Monitor:
             show.unlink(missing_ok=True)
             self.root.deiconify()
             self.root.lift()
+        if self.follow_system and time.monotonic() - self.theme_checked >= 2:
+            self.theme_checked = time.monotonic()
+            theme = system_theme(self.root)
+            if theme != self.theme:
+                self.theme = theme
+                self.apply_theme()
         try:
-            path = self.path("monitor.json")
-            stamp = path.stat().st_mtime_ns
-            if stamp != self.last_state:
-                self.update(json.loads(path.read_text(encoding="utf-8")))
-                self.last_state = stamp
-        except (OSError, ValueError):
-            if self.last_state is None and time.monotonic() - self.started > 6:
-                self.file.configure(text="Waiting for activity from the worker")
-        self.root.after(400, self.poll)
+            self.update_log()
+            self.draw_preview()
+        except (OSError, ValueError, tk.TclError):
+            pass  # A frame or log can be replaced while the monitor is reading it.
+        self.root.after(250, self.poll)
 
     def close(self):
         if not self.closed:
@@ -269,6 +318,7 @@ def main():
         finally:
             enabled.unlink(missing_ok=True)
             ready.unlink(missing_ok=True)
+    cleanup_stopped_monitor(args.directory, args.token)
 
 
 if __name__ == "__main__":

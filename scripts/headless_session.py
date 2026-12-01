@@ -114,17 +114,29 @@ def read_session(directory):
 
 def forget(directory, state):
     token = state['token']
-    # Wait for the monitor to release its lease after the worker exits.
+    # Both desktop and log collector release their leases after the worker exits.
     deadline = time.monotonic() + 5
-    while has_lease(directory, token + '.monitor'):
+    while has_lease(directory, token + '.monitor') or has_lease(directory, token + '.terminal'):
         if time.monotonic() >= deadline:
-            raise RuntimeError('Blender stopped. Close its session monitor, then retry.')
+            raise RuntimeError('Blender stopped. Its monitor or log collector is still closing; retry shortly.')
         time.sleep(0.1)
     for suffix in ('ready', 'stop', 'refused', 'error', 'lease', 'monitor.json',
                    'monitor.lease', 'monitor-ready', 'show-monitor', 'preview.png', 'preview.png.tmp',
-                   'preview-enabled', 'preview-hidden'):
+                   'preview-enabled', 'preview-hidden', 'terminal.lease', 'terminal.0', 'terminal.1'):
         (directory / f'{token}.{suffix}').unlink(missing_ok=True)
     (directory / 'session.json').unlink(missing_ok=True)
+
+
+def cleanup_stopped_monitor(directory, token):
+    """Collect a closed monitor's own finished worker after dropping the monitor lease."""
+    try:
+        with file_lock(directory / 'manager.lock', timeout=1):
+            state = read_session(directory)
+            if state and state['token'] == token and not process_alive(state['pid']):
+                forget(directory, state)
+    except TimeoutError:
+        # Another controller owns startup or shutdown and collects the old state.
+        pass
 
 
 def state_of(directory, state):
@@ -190,10 +202,9 @@ def wait_ready(directory, state, child=None):
         time.sleep(0.1)
 
 
-def launch_windowless(args, env):
+def launch_windowless(args, env, *, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL):
     """Launch a persistent Windows child without inheriting a console or MCP pipes."""
-    options = dict(env=env, close_fds=True, stdin=subprocess.DEVNULL,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    options = dict(env=env, close_fds=True, stdin=stdin, stdout=stdout, stderr=stderr)
     flags = subprocess.CREATE_NO_WINDOW
     try:
         return subprocess.Popen(args, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **options)
@@ -204,7 +215,7 @@ def launch_windowless(args, env):
         return subprocess.Popen(args, creationflags=flags, **options)
 
 
-def monitor_status(directory, state):
+def monitor_status(directory, state, ready=None):
     token = state['token']
     if has_lease(directory, token + '.monitor'):
         try:
@@ -213,16 +224,23 @@ def monitor_status(directory, state):
             return {'status': 'starting'}
         if process_alive(pid):
             return {'status': 'open', 'pid': pid}
+    if os.name != 'nt':
+        return {'status': 'unavailable', 'detail': 'Use the foreground terminal for this session.'}
+    if ready is None:
+        try:
+            ready = read_json(directory / f'{token}.ready')
+        except FileNotFoundError:
+            return {'status': 'starting'}
+    if ready.get('terminal_mode') == 'foreground':
+        return {'status': 'unavailable', 'detail': 'This session displays its logs in the foreground terminal.'}
+    if ready.get('monitor_protocol') != 2:
+        return {'status': 'unavailable', 'detail': 'This worker predates the terminal-log monitor. '
+                'Save your changes and stop the session when finished. Start a new headless session to use it.'}
     return {'status': 'closed'}
 
 
 def open_monitor(directory, state, ready):
-    if ready.get('monitor_protocol') != 1:
-        return {'status': 'unavailable', 'detail': 'This worker uses the earlier terminal. Save your work '
-                'and stop it when finished. The next headless session will use the monitor.'}
-    if os.name != 'nt':
-        return {'status': 'unavailable', 'detail': 'Use the foreground terminal for this session.'}
-    status = monitor_status(directory, state)
+    status = monitor_status(directory, state, ready)
     if status['status'] != 'closed':
         return status
 
@@ -274,8 +292,7 @@ def start_session(executable, port, base, blend, foreground):
             if blend is not None and (not state['initial_file'] or Path(state['initial_file']) != blend):
                 raise RuntimeError('This port already has a session started with another scene. Save and stop it first.')
             ready = wait_ready(directory, state)
-            if ready.get('monitor_protocol') == 1:
-                ready['monitor'] = monitor_status(directory, state)
+            ready['monitor'] = monitor_status(directory, state, ready)
             return ready, None
         if state:
             forget(directory, state)
@@ -290,7 +307,20 @@ def start_session(executable, port, base, blend, foreground):
             args.append(str(blend))
         args.extend(['--python-exit-code', '1', '--python', str(BRIDGE)])
         if os.name == 'nt' and not foreground:
-            child = launch_windowless(args, env)
+            env['BLENDER_ENGINEERING_TERMINAL_LOG'] = '1'
+            # An independent reader keeps draining Blender after the MCP client
+            # exits. Only Blender holds the write end once startup completes.
+            reader = launch_windowless([sys.executable, str(BRIDGE.with_name('worker_log.py')),
+                                        str(directory.resolve()), token], env, stdin=subprocess.PIPE)
+            try:
+                deadline = time.monotonic() + 6
+                while not has_lease(directory, token + '.terminal'):
+                    if reader.poll() is not None or time.monotonic() >= deadline:
+                        raise RuntimeError('Could not initialize the headless Blender terminal log.')
+                    time.sleep(0.05)
+                child = launch_windowless(args, env, stdout=reader.stdin, stderr=subprocess.STDOUT)
+            finally:
+                reader.stdin.close()
         else:
             child = subprocess.Popen(args, env=env, close_fds=True)
         state = {'token': token, 'pid': child.pid, 'port': port, 'initial_file': str(blend or '')}

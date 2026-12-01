@@ -34,6 +34,6 @@ These are host integration and geometry tests. Hosted model behavior and physica
 
 ## Persistent headless worker
 
-Run `python tests/check_headless.py` on Windows. The test starts a disposable background worker, checks that its monitor is visible and its console is hidden, then minimizes, restores, closes and reopens the monitor. It also checks scene retention across three MCP clients, revision persistence and guarded shutdown.
+Run `python tests/check_headless.py` on Windows. The test starts a disposable background worker, checks that its monitor is visible and its console is hidden, then verifies minimize, restore and shutdown through the window close button, including the unsaved-work guard. It also checks scene retention across three MCP clients, revision persistence and guarded shutdown.
 
 Run `blender --background --factory-startup --python-exit-code 1 --python tests/check_preview.py` to verify that the preview changes with geometry, respects hidden meshes, and preserves the scene state. The Windows monitor screenshot in the README is from a separate test with a 2,882-face bearing mount.

@@ -111,7 +111,8 @@ class SessionDisplay:
 
     def refresh_preview(self):
         try:
-            key = (self.marker("preview-enabled").stat().st_mtime_ns, self.requests)
+            enabled = self.marker("preview-enabled")
+            key = (enabled.stat().st_mtime_ns, self.requests)
         except FileNotFoundError:
             if self.preview_status != "hidden":
                 self.preview_key = None
@@ -135,7 +136,8 @@ class SessionDisplay:
         tmp = self.marker("preview.png.tmp")
         try:
             from scene_preview import render_preview
-            status, detail, image = render_preview()
+            dark = enabled.read_bytes() == b"dark"
+            status, detail, image = render_preview(dark=dark)
             if image is not None and self.marker("preview-enabled").is_file():
                 tmp.write_bytes(image)
                 tmp.replace(self.marker("preview.png"))
@@ -157,6 +159,31 @@ class SessionDisplay:
 
 def log(message):
     print(f"[{time.strftime('%H:%M:%S')}] {message}", flush=True)
+
+
+def configure_terminal_pipe():
+    """Flush Blender's native C stdout/stderr at request boundaries on Windows."""
+    if os.name != "nt" or not os.environ.get("BLENDER_ENGINEERING_TERMINAL_LOG"):
+        return None
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace", line_buffering=True)
+    import ctypes
+    try:
+        crt = ctypes.CDLL("ucrtbase.dll")
+        get_stream = crt.__acrt_iob_func
+        get_stream.argtypes = [ctypes.c_uint]
+        get_stream.restype = ctypes.c_void_p
+        crt.fflush.argtypes = [ctypes.c_void_p]
+        outputs = (get_stream(1), get_stream(2))
+    except (OSError, AttributeError):
+        return None
+
+    def flush():
+        for stream in outputs:
+            crt.fflush(stream)
+
+    flush()
+    return flush
 
 
 def installed_bridge():
@@ -226,6 +253,7 @@ def serve(base, token):
     port = int(os.environ["BLENDER_MCP_PORT"])
     if not 1 <= port <= 65535:
         raise ValueError("Headless port must be an integer from 1 through 65535.")
+    flush_terminal = configure_terminal_pipe()
     bridge = installed_bridge()
     # The pinned upstream verbose flag dumps entire scripts and result data.
     # Trace the execution boundary instead, without retaining their contents.
@@ -257,15 +285,23 @@ def serve(base, token):
         display.status = "working"
         label = activity_label(code)
         display.event(label)
-        log(f"Request {requests} started")
+        log(f"Request {requests} started · {label}")
         status = "error"
         try:
             response = execute(code, strict_json)
             status = "deferred requests unsupported" if response.check_fn else response.response.get("status", "error")
+            if status == "error":
+                # Blender Lab supplies a traceback. Log its final exception line,
+                # leaving the submitted code and result payload out of the stream.
+                detail = response.response.get("message", "").strip().splitlines()
+                if detail:
+                    log(detail[-1][:600])
             if status == "ok" and checkpoint and checkpoint == final_checkpoint(code):
                 possible_edits = False
             return response
         finally:
+            if flush_terminal:
+                flush_terminal()
             elapsed = time.monotonic() - start
             display.status = "ready"
             if status == "ok":
@@ -304,10 +340,11 @@ def serve(base, token):
             windll.kernel32.SetConsoleTitleW(f"Blender Engineering | Headless | 127.0.0.1:{port}")
         scene = bpy.data.filepath or "(untitled)"
         log(f"Blender {bpy.app.version_string} ready on 127.0.0.1:{port} | PID {os.getpid()} | {scene}")
-        log("Waiting for MCP requests. Press Ctrl+C to stop.")
+        log("Waiting for MCP requests.")
         display.event("Connected to Blender", "success")
+        managed = os.environ.get("BLENDER_ENGINEERING_TERMINAL_LOG") == "1"
         write_json(marker("ready"), {"pid": os.getpid(), "port": port, "file": bpy.data.filepath,
-                                     "monitor_protocol": 1})
+                                     "monitor_protocol": 2, "terminal_mode": "managed" if managed else "foreground"})
         last_activity = time.monotonic()
         while bridge.is_running():
             stop = marker("stop")

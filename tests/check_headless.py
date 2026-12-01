@@ -10,6 +10,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 import time
 
 from probe_live import ROOT, request, send
@@ -51,7 +52,21 @@ def manage(env, *args, check=True):
                           env=env, text=True, capture_output=True, check=check, timeout=85)
 
 
-def monitor_window(pid):
+def remove_test_directory(directory):
+    # An exiting monitor may briefly hold manager.lock for its final state check.
+    deadline = time.monotonic() + 5
+    while directory.exists():
+        try:
+            (directory / "manager.lock").unlink(missing_ok=True)
+            directory.rmdir()
+            return
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.1)
+
+
+def monitor_window(pid, dialog=False):
     """Only return a visible top-level window owned by this test's monitor PID."""
     windows = []
     user32 = ctypes.windll.user32
@@ -61,11 +76,45 @@ def monitor_window(pid):
         owner = wintypes.DWORD()
         user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(owner))
         if owner.value == pid and user32.IsWindowVisible(wintypes.HWND(hwnd)):
-            windows.append(hwnd)
+            window_class = ctypes.create_unicode_buffer(64)
+            user32.GetClassNameW(wintypes.HWND(hwnd), window_class, len(window_class))
+            if (window_class.value == "#32770") == dialog:
+                windows.append(hwnd)
         return True
 
     user32.EnumWindows(inspect, 0)
     return windows[0] if windows else None
+
+
+def close_window(pid):
+    hwnd = monitor_window(pid)
+    assert hwnd and ctypes.windll.user32.PostMessageW(wintypes.HWND(hwnd), 0x0010, 0, 0)
+
+
+def answer_close_prompt(pid, button_id):
+    """Answer only the test monitor's native confirmation."""
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        dialog = monitor_window(pid, dialog=True)
+        if dialog:
+            user32 = ctypes.windll.user32
+            user32.GetDlgItem.restype = wintypes.HWND
+            button = user32.GetDlgItem(wintypes.HWND(dialog), button_id)
+            assert button and user32.PostMessageW(wintypes.HWND(button), 0x00F5, 0, 0)  # BM_CLICK
+            return
+        time.sleep(0.1)
+    raise AssertionError("The monitor did not ask before discarding possible unsaved changes")
+
+
+def wait_stopped(env, directory, port):
+    deadline = time.monotonic() + 12
+    while (directory / "session.json").exists() and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert not (directory / "session.json").exists(), "The closed monitor left a session record"
+    with socket.socket() as probe:
+        probe.settimeout(1)
+        assert probe.connect_ex(("127.0.0.1", port)) != 0, "The closed monitor left the bridge listening"
+    assert json.loads(manage(env, "status").stdout)["status"] == "stopped"
 
 
 def main():
@@ -121,18 +170,8 @@ result = {"part": bpy.context.object.name}
 
             refused = manage(env, "stop", check=False)
             assert refused.returncode and "discard" in (refused.stderr + refused.stdout).lower(), refused
-            # Close just the test's view via the ordinary window-close action.
-            hwnd = monitor_window(monitor_pid)
-            assert hwnd and ctypes.windll.user32.PostMessageW(wintypes.HWND(hwnd), 0x0010, 0, 0)
-            deadline = time.monotonic() + 8
-            while time.monotonic() < deadline:
-                closed = json.loads(manage(env, "status").stdout)
-                if closed['monitor']['status'] == 'closed':
-                    break
-                time.sleep(0.1)
-            assert closed['pid'] == info['pid'] and closed['monitor']['status'] == 'closed', closed
-            reopened = json.loads(manage(env, "monitor").stdout)
-            assert reopened['status'] == 'open' and monitor_window(reopened['pid']), reopened
+            close_window(monitor_pid)
+            answer_close_prompt(monitor_pid, 7)  # IDNO: keep worker and unsaved cube.
             with connect(env) as second:
                 observed = execute(second, 2, """
 import bpy, os
@@ -162,14 +201,30 @@ result = {"pid": os.getpid(), "path": bpy.data.filepath, "size": part.dimensions
                 execute(third, 4, f"import bpy\nbpy.ops.wm.open_mainfile(filepath={str(revision)!r})\nresult = {{}}")
             assert hashlib.sha256(revision.read_bytes()).digest() == digest
             assert set(revision.parent.iterdir()) == {revision}
-            manage(env, "stop")
-            assert json.loads(manage(env, "status").stdout)["status"] == "stopped"
+            close_window(monitor_pid)
+            wait_stopped(env, state_directory, port)  # A clean checkpoint closes without a dialog.
+
+            # Close a second, disposable worker during an active modeling call.
+            with connect(env) as fourth:
+                execute(fourth, 2, "result = {}")
+                dirty = json.loads(manage(env, "status").stdout)
+                running = Path(folder) / 'test-operation-running'
+                code = (f"import bpy, time\nfrom pathlib import Path\nPath({str(running)!r}).touch()\n"
+                        "time.sleep(1.5)\nbpy.ops.mesh.primitive_cube_add()\nresult = {'finished': True}")
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    operation = pool.submit(execute, fourth, 3, code)
+                    deadline = time.monotonic() + 5
+                    while not running.exists() and time.monotonic() < deadline:
+                        time.sleep(0.05)
+                    assert running.is_file()
+                    close_window(dirty['monitor']['pid'])
+                    assert operation.result(timeout=6)['finished']
+                answer_close_prompt(dirty['monitor']['pid'], 6)  # IDYES
+                wait_stopped(env, state_directory, port)
         finally:
             manage(env, "stop", "--discard")
-            (state_directory / "manager.lock").unlink(missing_ok=True)
-            if state_directory.is_dir():
-                state_directory.rmdir()
-    print(f"PASS: monitor shown, closed and reopened; three clients on Blender PID {info['pid']}; verified revision")
+            remove_test_directory(state_directory)
+    print(f"PASS: minimize, cancel/discard prompt, X closes clean worker; three clients on PID {info['pid']}; verified revision")
 
 
 if __name__ == "__main__":

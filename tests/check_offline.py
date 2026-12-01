@@ -6,7 +6,7 @@ from pathlib import Path
 import socket
 import sys
 
-from check_headless import connect, execute, manage
+from check_headless import connect, execute, manage, remove_test_directory
 from probe_live import request
 
 
@@ -73,8 +73,7 @@ def main():
         finally:
             if state.exists():
                 manage(env, "stop", "--discard")
-                (state / "manager.lock").unlink(missing_ok=True)
-                state.rmdir()
+                remove_test_directory(state)
     print("PASS: tools discovered offline, failed worker recoverable, live headless PID verified on original client")
 
 

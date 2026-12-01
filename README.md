@@ -44,7 +44,7 @@ Clone or download this repository, then open its folder in a terminal.
 
 > Connect to Blender and tell me the scene name and which file is open.
 
-On Windows, try **“Start Blender headless. If that fails, open Blender.”** The Blender Engineering window shows activity and a live geometry preview. Hide the preview at any time, or close the window and keep the scene running. If Blender is already open with the bridge off, click **Start MCP Bridge Server** in the MCP add-on preferences. [View the Windows monitor](assets/session-monitor.png)
+On Windows, try **“Start Blender headless. If that fails, open Blender.”** The headless window shows terminal logs and a live preview. Use the eye to hide the preview and the sun or moon to switch themes. Minimize to keep working in the background. Close the window to stop its Blender session. If Blender is already open with the bridge off, click **Start MCP Bridge Server** in the MCP add-on preferences. [View the Windows monitor](assets/session-monitor.png)
 
 ## Try it on a part
 

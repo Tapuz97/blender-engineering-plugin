@@ -10,7 +10,8 @@ WIDTH, HEIGHT = 480, 360
 # Orthogonal horizontal, vertical and depth axes for a fixed isometric view.
 BASIS = np.array(((1, 1, 0), (-1, 1, 2), (1, -1, 1)), dtype=float)
 BASIS /= np.linalg.norm(BASIS, axis=1)[:, None]
-BACKGROUND = (238, 242, 245)
+LIGHT_BACKGROUND = (238, 242, 245)
+DARK_BACKGROUND = (32, 36, 39)
 
 
 def _mesh_instances():
@@ -34,7 +35,7 @@ def _mesh_instances():
     return meshes, truncated
 
 
-def _points(meshes, total, scale, center):
+def _points(meshes, total, scale, center, background):
     # A dense imported STL still gets a bounded preview without allocating its
     # entire evaluated triangle mesh or copying millions of vertex positions.
     parts = []
@@ -46,7 +47,7 @@ def _points(meshes, total, scale, center):
         parts.append((coords @ transform + shift - center) * scale)
     xyz = np.concatenate(parts)
     xyz = xyz[np.isfinite(xyz).all(axis=1)]
-    image = np.full((HEIGHT, WIDTH, 3), BACKGROUND, dtype=np.uint8)
+    image = np.full((HEIGHT, WIDTH, 3), background, dtype=np.uint8)
     if not len(xyz):
         return image
     x = np.rint(WIDTH / 2 + xyz[:, 0]).astype(int)
@@ -63,7 +64,7 @@ def _points(meshes, total, scale, center):
     return image
 
 
-def _surface(meshes, scale, center):
+def _surface(meshes, scale, center, background):
     parts = []
     for mesh, transform, shift, _ in meshes:
         if not len(mesh.polygons):
@@ -89,13 +90,13 @@ def _surface(meshes, scale, center):
     # Long thin faces are common around bores and chamfers. Enumerating their
     # scanline spans keeps cost proportional to coverage, not bounding boxes.
     for divisor in (1, 2, 4):
-        canvas = _raster(tris, colors, divisor)
+        canvas = _raster(tris, colors, divisor, background)
         if canvas is not None:
             return canvas if divisor == 1 else canvas.repeat(divisor, axis=0).repeat(divisor, axis=1)
     return None
 
 
-def _raster(tris, colors, divisor):
+def _raster(tris, colors, divisor, background):
     width, height = WIDTH // divisor, HEIGHT // divisor
     x = (tris[:, :, 0] + WIDTH / 2) / divisor
     y = (HEIGHT / 2 - tris[:, :, 1]) / divisor
@@ -132,7 +133,7 @@ def _raster(tris, colors, divisor):
     dzdx = (bz * cy - by * cz) / det
     dzdy = (bx * cz - bz * cx) / det
     depth = np.full(width * height, -np.inf)
-    canvas = np.full((width * height, 3), BACKGROUND, dtype=np.uint8)
+    canvas = np.full((width * height, 3), background, dtype=np.uint8)
     i = 0
     while i < len(faces):
         end = int(offsets.searchsorted(offsets[i] + 120_000, side='right')) - 1
@@ -158,8 +159,9 @@ def _png(image):
             + chunk(b'IDAT', zlib.compress(rows, 3)) + chunk(b'IEND', b''))
 
 
-def render_preview():
+def render_preview(*, dark=False):
     """Return status, a display caption, and PNG bytes for the current scene."""
+    background = DARK_BACKGROUND if dark else LIGHT_BACKGROUND
     meshes, truncated = _mesh_instances()
     if not meshes:
         return ('unavailable', 'Scene exceeds the preview limit.', None) if truncated else (
@@ -172,9 +174,9 @@ def render_preview():
     triangles = sum(len(mesh.loops) - 2 * len(mesh.polygons) for mesh, *_ in meshes)
     image = None
     if not truncated and vertices <= 65_000 and 0 < triangles <= 35_000:
-        image = _surface(meshes, scale, center)
+        image = _surface(meshes, scale, center, background)
     if image is None:
-        image = _points(meshes, vertices, scale, center)
-        detail = 'Sampled points ֲ· partial scene' if truncated else 'Sampled points'
+        image = _points(meshes, vertices, scale, center, background)
+        detail = 'Sampled points ײ²ֲ· partial scene' if truncated else 'Sampled points'
         return 'limited', detail, _png(image)
     return 'ready', 'Shaded mesh', _png(image)

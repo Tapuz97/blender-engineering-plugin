@@ -10,3 +10,5 @@ Use the separate `mcp-1.0.3.zip` Blender extension from the same release in Blen
 
 The engineering skills, measurement helpers, revision helper and launcher in this repository were written for this plugin. Third-party add-ons used in testing are installed separately, under their publishers' own terms.
 On Windows, the launcher applies one compatibility change to the extracted runtime copy of `blmcp/tools_helpers/blender_cli.py`. Background Blender gets `stdin=subprocess.DEVNULL` so it cannot stall on the MCP transport input. The upstream archive itself is byte-identical to the supplied file.
+
+The monitor's design process used [Unslop](https://heydamir.design/unslop) by Damir Sokolovsky, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
