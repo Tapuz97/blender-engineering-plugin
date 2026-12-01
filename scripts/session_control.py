@@ -28,8 +28,9 @@ class SessionControl:
             return {"status": "ready", **ensure_session(executable, port, self.base)}
         except (OSError, ValueError, RuntimeError) as error:
             raise RuntimeError(
-                f"Headless Blender could not start: {error}. "
-                "For UI recovery, call start_blender_session with mode='interactive'."
+                f"Headless Blender could not start: {error}\n"
+                "Check get_blender_session_status and wait for a successful start before using scene tools. "
+                "If a Blender window is acceptable, call start_blender_session with mode='interactive'."
             ) from error
 
     def connection_params(self) -> tuple[str, int]:

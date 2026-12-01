@@ -1,6 +1,6 @@
 {
   "name": "blender-engineering",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "Control Blender through the official Blender Lab MCP and use engineering workflows for printable parts.",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",

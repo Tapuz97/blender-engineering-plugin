@@ -181,6 +181,21 @@ def job_kills_children():
     return bool(query(None, 2, ctypes.byref(limits), ctypes.sizeof(limits), None) and limits.flags & 0x2000)
 
 
+class EarlyBlenderExit(RuntimeError):
+    """A newly launched worker exited before reporting its startup result."""
+
+
+def startup_log_tail(directory, token):
+    from worker_log import read_terminal_log
+
+    # The process may exit before its detached pipe reader has drained the last bytes.
+    deadline = time.monotonic() + 1
+    while time.monotonic() < deadline and has_lease(directory, token + '.terminal'):
+        time.sleep(0.05)
+    log = read_terminal_log(directory, token).rstrip()
+    return '\n'.join(log.splitlines()[-6:])[-1200:]
+
+
 def wait_ready(directory, state, child=None):
     token = state['token']
     ready = directory / f'{token}.ready'
@@ -194,9 +209,25 @@ def wait_ready(directory, state, child=None):
             if data['pid'] != state['pid'] or data['port'] != state['port']:
                 raise RuntimeError('Unexpected Blender bridge identity')
             return data
-        dead = child.poll() is not None if child else not process_alive(state['pid'])
+        exit_code = child.poll() if child is not None else None
+        dead = exit_code is not None if child is not None else not process_alive(state['pid'])
         if dead:
-            raise RuntimeError('Background Blender exited before its bridge was ready. Check the add-on and Blender executable.')
+            tail = startup_log_tail(directory, token)
+            if error.exists():
+                raise RuntimeError(read_json(error)['reason'])
+            if ready.exists():
+                raise RuntimeError('Background Blender stopped after signaling bridge readiness.')
+            detail = 'Background Blender exited before its bridge was ready'
+            if exit_code is not None:
+                detail += f' (exit code {exit_code}'
+                if os.name == 'nt' and exit_code & 0x80000000:
+                    detail += f', 0x{exit_code & 0xffffffff:08X}'
+                detail += ')'
+            if tail:
+                detail += f'\nBlender startup output:\n{tail}'
+            if child is not None:
+                raise EarlyBlenderExit(detail)
+            raise RuntimeError(detail)
         if time.monotonic() >= deadline:
             raise TimeoutError(f'Blender is still starting on port {state["port"]}. Check its status and retry.')
         time.sleep(0.1)
@@ -341,7 +372,17 @@ def start_session(executable, port, base, blend, foreground):
 
 def ensure_session(executable, port, base, blend=None):
     """Return ready bridge metadata without writing to the MCP stdio transport."""
-    data, _ = start_session(executable, port, base, blend, False)
+    try:
+        data, _ = start_session(executable, port, base, blend, False)
+    except EarlyBlenderExit as first:
+        if blend is not None:
+            raise
+        # Reacquire the manager lock through start_session so a concurrent
+        # successful start is reused and a dead worker's files are collected.
+        try:
+            data, _ = start_session(executable, port, base, None, False)
+        except (OSError, RuntimeError, ValueError) as second:
+            raise RuntimeError(f'First headless start: {first}\nRetry: {second}') from second
     return data
 
 
