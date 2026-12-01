@@ -1,0 +1,8 @@
+<?xml version="1.0" ?>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" role="img" aria-labelledby="title" viewBox="0 0 16 16">
+  <title id="title">Blender MCP, small icon</title>
+  <path d="M1.1 11.6 9.35 3.95C11.05 2.28 13.2 4.47 11.6 6.08L8.65 9.03" fill="none" stroke="#FF7628" stroke-width="1.16" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M3.2 6H6.8 M5.62 3.25 8.03 5.04" fill="none" stroke="#FF7628" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M11.72 5.98C13.54 4.52 15.63 6.72 14.08 8.28L10.97 11.4Q10.33 12.03 10.94 12.63L11.7 13.38" fill="none" stroke="#FF7628" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M10.49 4.91 7.43 7.97C5.7 9.73 7.83 11.97 9.61 10.20L12.88 6.93" fill="none" stroke="#147EAE" stroke-width="1.16" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

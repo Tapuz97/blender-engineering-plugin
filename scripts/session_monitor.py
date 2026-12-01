@@ -60,8 +60,14 @@ class Monitor:
         self.layout_signature = None
 
         root.title("Blender Engineering")
-        self.brand = tk.PhotoImage(file=str(ASSETS / "monitor-icon.png"))
-        root.iconphoto(True, self.brand)
+        if os.name == "nt":
+            icon_path = str(ASSETS / "monitor-icon.ico")
+            root.iconbitmap(default=icon_path)
+            # Set this window explicitly so Windows uses the dedicated small frame.
+            root.iconbitmap(icon_path)
+        else:
+            self.brand = tk.PhotoImage(file=str(ASSETS / "monitor-icon.png"))
+            root.iconphoto(True, self.brand)
         self.shutdown = MonitorShutdown(root, directory, token, pid, self.close)
         root.protocol("WM_DELETE_WINDOW", self.shutdown.request)
         root.geometry(f"{min(992, root.winfo_screenwidth() - 32)}x{min(480, root.winfo_screenheight() - 80)}")
