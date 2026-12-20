@@ -1,0 +1,93 @@
+"""Exercise the MCP Apps wire protocol against a disposable Windows Blender session."""
+from base64 import b64decode
+from itertools import count
+import json
+import os
+import sys
+
+from check_headless import connect, execute, manage
+from check_interactive_monitor import private_session, wait_for
+from check_offline import call
+from probe_live import ROOT, request
+from headless_session import process_alive
+from launch_blender_mcp import blender_executable, cache_directory, read_settings
+
+
+def check_registration(client):
+    tools = {t["name"]: t for t in request(client, 2, "tools/list", {})["tools"]}
+    entry = tools["open_blender_workspace"]["_meta"]
+    uri = entry["ui"]["resourceUri"]
+    assert uri == "ui://blender-engineering/workspace.html"
+    assert {"type": "thread"} in entry["openai/ui"]["entrypoints"]
+    for name in ("blender_workspace_state", "blender_workspace_mode"):
+        assert tools[name]["_meta"]["ui"]["visibility"] == ["app"]
+    for name in ("execute_blender_code", "start_blender_session", "open_blender_workspace_in_browser"):
+        assert tools[name]["_meta"]["ui"]["visibility"] == ["model"]
+
+    resources = request(client, 3, "resources/list", {})["resources"]
+    resource = next(r for r in resources if r["uri"] == uri)
+    assert resource["mimeType"] == "text/html;profile=mcp-app"
+    assert resource["_meta"]["ui"]["csp"] == {"connectDomains": [], "resourceDomains": []}
+    page, = request(client, 4, "resources/read", {"uri": uri})["contents"]
+    assert page["uri"] == uri and page["mimeType"] == resource["mimeType"]
+    assert page["text"] == (ROOT / "app/dist/index.html").read_text(encoding="utf-8")
+    opened = call(client, 5, "open_blender_workspace", {})
+    assert not opened.get("isError") and len(json.dumps(opened)) < 1024, opened
+
+
+def check_view(client, directory):
+    sequence = count(6)
+
+    def viewer(action, **args):
+        reply = call(client, next(sequence), "blender_workspace_" + action, args)
+        assert not reply.get("isError"), reply
+        assert reply["content"] == [] and "structuredContent" not in reply
+        state = reply["_meta"]["workspace"]
+        assert state["mode"] == "headless" and state["status"] != "error", state
+        return state
+
+    def changed(since=""):
+        state = viewer("state", since=since)
+        if state["status"] == "ready" and state["revision"] != since:
+            return state
+
+    assert viewer("state")["status"] == "offline"
+    assert viewer("mode", mode="headless")["status"] == "starting"
+    initial = wait_for("initial geometry", changed)
+    cube, = initial["objects"]
+    assert cube["name"] == "Cube" and len(b64decode(cube["indices"])) == 12 * 3 * 4
+    token = json.loads((directory / "session.json").read_text())["token"]
+    monitor = directory / f"{token}.monitor.json"
+    assert json.loads(monitor.read_text())["requests"] == 0
+
+    execute(client, next(sequence), "import bpy\nbpy.data.objects['Cube'].scale.x = 2.5\nresult = {}")
+    updated = wait_for("edited geometry", lambda: changed(initial["revision"]))
+    assert updated["objects"][0]["id"] == cube["id"]
+    assert updated["bounds"] == [[-2.5, -1, -1], [2.5, 1, 1]]
+    for _ in range(3):
+        stable = viewer("state", since=updated["revision"])
+        assert stable["revision"] == updated["revision"] and "objects" not in stable
+    assert json.loads(monitor.read_text())["requests"] == 1
+
+
+def main():
+    if os.name != "nt":
+        sys.exit("This integration check uses the Windows session monitor.")
+    executable = blender_executable(read_settings(cache_directory()))
+    with private_session(executable) as (folder, env):
+        directory = folder / "cache" / f"headless-{env['BLENDER_ENGINEERING_HEADLESS_PORT']}"
+        try:
+            with connect(env) as client:
+                check_registration(client)
+                check_view(client, directory)
+        finally:
+            if (directory / "session.json").exists():
+                monitors = [json.loads(p.read_text())["pid"] for p in directory.glob("*.monitor-ready")]
+                manage(env, "stop", "--discard")
+                for pid in monitors:
+                    wait_for("test monitor shutdown", lambda: not process_alive(pid))
+    print("PASS: MCP App registration, private geometry, one edit, no Blender requests from refreshes")
+
+
+if __name__ == "__main__":
+    main()

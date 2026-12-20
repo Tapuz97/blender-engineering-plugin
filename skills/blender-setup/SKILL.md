@@ -1,11 +1,18 @@
 ---
 name: blender-setup
-description: Start or reconnect to Blender in a visible UI or a persistent headless session with a Windows activity and preview window, identify the live scene, and diagnose the Blender Lab MCP bridge.
+description: Start or reconnect to Blender, open its local 3D workspace or Windows activity monitor, identify the live scene, and diagnose the Blender Lab MCP bridge.
 ---
 
 # Blender setup
 
 Use the official Blender Lab backend packaged with this plugin. Treat the installed server's tool listing as the contract; do not substitute a community Blender MCP server with similar tool names.
+
+## Open the local 3D workspace
+
+- For a rotatable preview, use `open_blender_workspace()` once in an MCP Apps host. In a terminal, when a client shows only a text reply, or on explicit browser request, use `open_blender_workspace_in_browser()` once. The viewer can start Blender if offline.
+- Never poll the viewer tools, read the UI resource into chat or request repeated screenshots. The viewer handles refresh, orbit, fit, selection and visibility locally. Hidden parts remain in Blender. Check exact dimensions and fit against the actual Blender geometry.
+- The viewer can switch this connection's active session. Recheck the PID and scene before the next edit after a switch. Interactive opens a working copy when required. Switching back to headless resumes its separate worker without copying back UI edits.
+- A request to open Blender itself still uses interactive mode. A request for the Windows log window uses `show_blender_monitor()`.
 
 ## Identify the connection
 

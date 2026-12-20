@@ -125,12 +125,21 @@ def serve():
     import yaml
     from interactive_activity import send_observed
     from session_control import SessionControl
+    from workspace_app import register_workspace
 
     control = SessionControl(cache_directory())
     tool_name = ContextVar('blender_engineering_tool', default='')
     send_endpoint = ContextVar('blender_engineering_endpoint')
 
     class EngineeringServer(FastMCP):
+        async def list_tools(self):
+            # A view can request geometry or change mode, never execute user Python.
+            tools = await super().list_tools()
+            for tool in tools:
+                if not (tool.meta or {}).get("ui"):
+                    tool.meta = {**(tool.meta or {}), "ui": {"visibility": ["model"]}}
+            return tools
+
         async def call_tool(self, name, arguments):
             token = tool_name.set(name)
             try:
@@ -167,11 +176,13 @@ def serve():
                 'If Blender is offline, call get_blender_session_status '
                 'and start_blender_session for the intended mode. Verify the live PID, background flag and '
                 'filepath before editing. The Windows monitor and its preview update locally from scripts. '
-                'No model calls are needed to refresh the preview.')
+                'Open the interactive 3D viewer with open_blender_workspace or, for a terminal, '
+                'open_blender_workspace_in_browser. Leave preview refreshes to the viewer.')
     server = EngineeringServer('blender-mcp', instructions=str(prompts['initial_instructions']) + '\n\n' + recovery)
     server.add_tool(control.get_blender_session_status, annotations=ToolAnnotations(readOnlyHint=True))
     server.add_tool(control.start_blender_session, annotations=ToolAnnotations(destructiveHint=False))
     server.add_tool(control.show_blender_monitor, annotations=ToolAnnotations(destructiveHint=False))
+    register_workspace(server, control)
     # Match the pinned Blender Lab server's tool discovery (blmcp.main).
     for module in pkgutil.iter_modules(blmcp.tools.__path__):
         if module.name.endswith('_toolcode') or module.name.startswith('_template_'):

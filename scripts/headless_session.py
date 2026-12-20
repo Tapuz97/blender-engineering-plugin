@@ -122,7 +122,9 @@ def forget(directory, state):
         time.sleep(0.1)
     for suffix in ('ready', 'stop', 'refused', 'error', 'lease', 'monitor.json',
                    'monitor.lease', 'monitor-ready', 'show-monitor', 'preview.png', 'preview.png.tmp',
-                   'preview-enabled', 'preview-hidden', 'terminal.lease', 'terminal.0', 'terminal.1'):
+                   'preview-enabled', 'preview-hidden', 'terminal.lease', 'terminal.0', 'terminal.1',
+                   'workspace-enabled', 'workspace.json', 'workspace-revision', 'workspace-revision.tmp',
+                   'workspace.json.tmp', 'workspace-legacy'):
         (directory / f'{token}.{suffix}').unlink(missing_ok=True)
     (directory / 'session.json').unlink(missing_ok=True)
 

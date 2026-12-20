@@ -17,6 +17,7 @@ from bpy.app.handlers import persistent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from headless_session import file_lock, has_lease, write_json
 from handoff_protocol import STATUS_CODE
+from workspace_geometry import WorkspacePublisher
 
 
 TOOL_ACTIVITY = {
@@ -86,6 +87,7 @@ class SessionDisplay:
         self.preview_status = "hidden"
         self.preview_detail = ""
         self.preview_version = 0
+        self.workspace = WorkspacePublisher(base, token)
 
     def marker(self, suffix):
         return self.base / f"{self.token}.{suffix}"
@@ -367,7 +369,7 @@ def serve(base, token):
         log("Waiting for MCP requests.")
         display.event("Connected to Blender", "success")
         managed = os.environ.get("BLENDER_ENGINEERING_TERMINAL_LOG") == "1"
-        write_json(marker("ready"), {"pid": os.getpid(), "port": port, "file": bpy.data.filepath,
+        write_json(marker("ready"), {"pid": os.getpid(), "port": port, "file": bpy.data.filepath, "workspace_protocol": 1,
                                      "monitor_protocol": 2, "terminal_mode": "managed" if managed else "foreground"})
         last_activity = time.monotonic()
         while bridge.is_running():
@@ -391,7 +393,9 @@ def serve(base, token):
                 log(f"Listening | {requests} requests handled | {bpy.data.filepath or '(untitled)'}")
                 last_activity = time.monotonic()
             display.refresh_preview()
+            display.workspace.refresh(requests)
     finally:
+        display.workspace.clear()
         display.status = "stopped"
         display.event("Session stopped")
         for suffix in ("preview.png", "preview-enabled"):

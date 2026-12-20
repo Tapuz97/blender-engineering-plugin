@@ -1,0 +1,2 @@
+# Preserve the compiled document byte-for-byte, including Three.js shader strings.
+app/dist/index.html -text -diff linguist-generated=true

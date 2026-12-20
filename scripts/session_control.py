@@ -63,6 +63,38 @@ class SessionControl:
             from interactive_session import ensure_interactive_monitor
             ensure_interactive_monitor(self.base, host, port)
 
+    def workspace_route(self):
+        """Inspect the selected local route without launching Blender or polling its socket."""
+        with self._lock:
+            settings, configured = self._configuration()
+            mode = self._mode or configured
+            if self._endpoint:
+                host, port = self._endpoint
+            elif mode == "headless":
+                host = "127.0.0.1"
+                port = int(os.environ.get("BLENDER_ENGINEERING_HEADLESS_PORT", settings.get("headless_port", 9877)))
+            else:
+                host = os.environ.get("BLENDER_MCP_HOST", "localhost")
+                port = int(os.environ.get("BLENDER_MCP_PORT", settings.get("port", 9876)))
+            if host not in ("localhost", "127.0.0.1") or not 1 <= port <= 65535:
+                raise ValueError("The 3D workspace requires a local Blender session.")
+            return mode, self.base / f"{mode}-{port}", port
+
+    def select_workspace_mode(self, mode):
+        """A new viewer can adopt a live worker, but must never silently replace it."""
+        with self._lock:
+            if self._mode is None and mode == "interactive":
+                current, _, port = self.workspace_route()
+                if current == "headless":
+                    worker = session_status(self.base, port)
+                    if worker["status"] == "ready":
+                        self._mode = "headless"
+                        self._endpoint = ("127.0.0.1", port)
+                        self._headless_pid = worker["pid"]
+                    elif worker["status"] == "starting":
+                        raise RuntimeError("Wait for headless Blender to finish starting.")
+            return self.start_blender_session(mode)
+
     def get_blender_session_status(self) -> dict:
         """Inspect the active modeling route, interactive Blender bridge, and managed headless worker even when Blender is offline."""
         from interactive_session import interactive_status

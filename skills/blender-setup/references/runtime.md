@@ -1,3 +1,13 @@
+# Local 3D workspace
+
+The MCP server exposes `ui://blender-engineering/workspace.html` as a self-contained MCP App, with a thread entrypoint for compatible OpenAI hosts. Use a local stdio connection. A host controls whether it renders the panel. In Codex CLI and Claude Code use the browser tool. Claude Desktop uses the plugin's generated `blender-engineering-0.7.0.mcpb` for the server and viewer. The upstream `vendor/blender-1.0.3.mcpb` alone lacks the workspace. Install the plugin in Claude Code for skill discovery.
+
+The embedded app reads geometry from app-only MCP result metadata. The browser option starts a private 127.0.0.1 listener on demand for the life of this MCP process. Keep its URL private. It exposes only the viewer, state and session mode. Both paths use bundled assets and local rendering. The viewer never sends chat messages, images or model-context updates.
+
+Visible views check for revisions every 1.5 seconds. Unchanged replies omit meshes. A v0.7 worker keeps a single temporary snapshot in its session cache and expires it after about 15 seconds without a viewer. A previously running v0.6 headless worker uses a local extraction request on first view and after changes. That request can trigger the older monitor's unsaved-work prompt. Save work before closing it. Interactive monitoring requires Windows.
+
+For development, run `npm ci` and `npm run build` inside `app/`. Commit the rebuilt `dist/index.html` so users need no Node installation. From the repository root run `python tests/check_workspace_browser.py`, `python tests/check_workspace_app.py` (Windows), and `blender --background --factory-startup --python-exit-code 1 --python tests/check_workspace_geometry.py`.
+
 # Executing packaged helpers through Blender Lab
 
 The following geometry and revision helpers run as ordinary Python files inside Blender.

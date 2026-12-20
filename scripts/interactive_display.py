@@ -48,18 +48,20 @@ def install(directory, token, pid, port):
                 server.stop()
                 current = False
             if not current:
+                display.workspace.clear()
                 ready.unlink(missing_ok=True)
                 bpy.app.handlers.depsgraph_update_post.remove(scene_changed)
                 return None
+            try:
+                stamp = completed.stat().st_mtime_ns
+            except FileNotFoundError:
+                stamp = None
+            if changed or stamp != last_completion:
+                display.requests += 1
+                changed = False
+                last_completion = stamp
+            display.workspace.refresh(display.requests)
             if display.marker('preview-enabled').is_file():
-                try:
-                    stamp = completed.stat().st_mtime_ns
-                except FileNotFoundError:
-                    stamp = None
-                if changed or stamp != last_completion:
-                    display.requests += 1
-                    changed = False
-                    last_completion = stamp
                 display.refresh_preview()
         except OSError:
             pass  # A transient Windows file lock can clear on the next tick.
@@ -68,7 +70,8 @@ def install(directory, token, pid, port):
     bpy.app.handlers.depsgraph_update_post.append(scene_changed)
     bpy.app.timers.register(observe, first_interval=0.25, persistent=True)
     try:
-        write_json(ready, {'monitor_protocol': 2, 'terminal_mode': 'managed', 'pid': pid, 'port': port})
+        write_json(ready, {'monitor_protocol': 2, 'workspace_protocol': 1, 'terminal_mode': 'managed',
+                           'pid': pid, 'port': port})
     except Exception:
         bpy.app.timers.unregister(observe)
         bpy.app.handlers.depsgraph_update_post.remove(scene_changed)
