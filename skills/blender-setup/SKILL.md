@@ -11,7 +11,7 @@ Use the official Blender Lab backend packaged with this plugin. Treat the instal
 
 - For a rotatable preview, use `open_blender_workspace()` once in an MCP Apps host. In a terminal, when a client shows only a text reply, or on explicit browser request, use `open_blender_workspace_in_browser()` once. The viewer can start Blender if offline.
 - Never poll the viewer tools, read the UI resource into chat or request repeated screenshots. The viewer handles refresh, orbit, fit, selection and visibility locally. Hidden parts remain in Blender. Check exact dimensions and fit against the actual Blender geometry.
-- The viewer can switch this connection's active session. Recheck the PID and scene before the next edit after a switch. Interactive opens a working copy when required. Switching back to headless resumes its separate worker without copying back UI edits.
+- Verbose logs, Preview and split view change only the display. Use Preview for the local 3D view and Layers to toggle objects. Selecting a view never launches the Blender UI or changes the active session.
 - A request to open Blender itself still uses interactive mode. A request for the Windows log window uses `show_blender_monitor()`.
 
 ## Identify the connection
@@ -49,7 +49,7 @@ When Blender is closed or the bridge is offline, search the host's tool catalog 
 
 ## Headless sessions
 
-The Windows monitor refreshes its geometry preview locally after requests. Let its scripts handle refresh, polling and display. Only request a screenshot or render for a separate inspection or requested deliverable. Interactive mode uses the same monitor with preview hidden initially. The eye enables it. Closing an interactive monitor stops its monitored bridge while Blender's UI stays open. `show_blender_monitor()` restores the monitor for the selected mode.
+The Windows monitor refreshes its geometry preview locally after requests. Let its scripts handle refresh, polling and display. Only request a screenshot or render for a separate inspection or requested deliverable. Interactive mode uses the same monitor with preview hidden initially. Select Preview to show the model or use the split icon to see both views. The eye beside a layer controls only its visibility in the viewer. Closing an interactive monitor stops its monitored bridge while Blender's UI stays open. `show_blender_monitor()` restores the monitor for the selected mode.
 
 Use the headless startup tool to select a persistent background worker in the current client. On Windows, a new worker opens the Blender Engineering monitor. Minimizing keeps the headless session alive. Closing the window stops that worker and bridge, with confirmation for possible unsaved edits. Use `show_blender_monitor` to restore a minimized window and `start_blender_session` to start a new worker after shutdown. The optional geometry preview refreshes after completed requests. A worker started by an older plugin keeps its original terminal until the user saves their work and starts a new session. To preload an explicit saved file, run `python scripts/headless_session.py start --blend PATH` from the plugin directory before selecting headless. With no existing worker, startup uses Blender's startup scene. Verify `background`, PID and filepath through the live tool before editing.
 

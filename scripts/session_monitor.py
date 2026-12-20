@@ -8,7 +8,7 @@ import time
 import tkinter as tk
 from tkinter import font as tkfont, ttk
 
-from headless_session import cleanup_stopped_monitor, file_lock, process_alive, read_session, write_json
+from headless_session import cleanup_stopped_monitor, file_lock, process_alive, read_json, read_session, write_json
 from monitor_shutdown import MonitorShutdown
 from worker_log import read_terminal_log
 
@@ -59,6 +59,9 @@ class Monitor:
         self.last_stamp = None
         self.original = self.scaled = self.scale = None
         self.layout_signature = None
+        self.view = self.browser = None
+        self.port = port
+        self.fallback = self.loaded = False
 
         root.title("Blender Engineering")
         if os.name == "nt":
@@ -71,10 +74,64 @@ class Monitor:
             root.iconphoto(True, self.brand)
         self.shutdown = MonitorShutdown(root, directory, token, pid, self.close, interactive=interactive)
         root.protocol("WM_DELETE_WINDOW", self.shutdown.request)
-        root.geometry(f"{min(992, root.winfo_screenwidth() - 32)}x{min(480, root.winfo_screenheight() - 80)}")
+        root.geometry(f"{min(1100, root.winfo_screenwidth() - 32)}x{min(680, root.winfo_screenheight() - 80)}")
         root.minsize(320, 240)
+        root.configure(bg=PALETTES[self.theme]["header"])
+        root.update_idletasks()
+        native_title_theme(root, self.theme == "dark")
+        root.bind("<Configure>", self.on_resize)
+        root.bind("<Map>", self.visibility)
+        root.bind("<Unmap>", self.visibility)
+        root.after_idle(self.start)
+        self.poll()
 
-        self.logs_pane, self.log_bar, self.log_title = self.pane("Terminal logs")
+    def start(self):
+        if self.closed:
+            return
+        try:
+            if os.name != "nt" or not read_json(self.path("ready")).get("workspace_protocol"):
+                self.use_fallback("This worker has no 3D workspace.")
+                return
+            from workspace_app import HTML, MonitorWorkspace
+            from workspace_browser import Browser
+            from monitor_webview import WebView
+            if not HTML.is_file():
+                raise OSError("Missing workspace bundle")
+            data = MonitorWorkspace(self.directory, self.token, self.pid, self.port, self.interactive)
+            self.browser = Browser(data, HTML)
+            url = self.browser.start() + ("#monitor" if self.show_preview else "#logs")
+            self.view = WebView(self.root, url, self.directory.parent / "monitor-webview",
+                                self.ready, self.use_fallback)
+        except (OSError, ImportError, ValueError, KeyError, AttributeError) as error:
+            self.use_fallback(str(error))
+            return
+        self.root.after(9500, lambda: self.use_fallback("WebView2 startup timed out") if not self.loaded else None)
+
+    def ready(self):
+        if not self.closed and not self.fallback:
+            self.loaded = True
+            write_json(self.path("monitor-ready"), {"pid": os.getpid(), "renderer": "webview2"})
+
+    def visibility(self, event):
+        if self.view and event.widget is self.root:
+            self.view.visible(event.type == tk.EventType.Map)
+
+    def dispose_view(self):
+        if self.view:
+            self.view.close()
+            self.view = None
+        if self.browser:
+            self.browser.close()
+            self.browser = None
+
+    def use_fallback(self, reason):
+        """Keep the logs and static preview available without a working WebView2 runtime."""
+        if self.closed or self.fallback:
+            return
+        self.dispose_view()
+        self.fallback = True
+        root = self.root
+        self.logs_pane, self.log_bar, self.log_title = self.pane("Verbose logs")
         families = set(tkfont.families(root))
         log_font = next((f for f in ("Cascadia Mono", "Consolas") if f in families), None)
         self.log = tk.Text(self.logs_pane, width=1, height=1, font=(log_font, 10) if log_font else "TkFixedFont",
@@ -88,7 +145,7 @@ class Monitor:
         self.scroll.grid(row=1, column=1, sticky="ns")
         self.log.configure(yscrollcommand=self.set_scroll)
 
-        self.view_pane, self.view_bar, self.view_title = self.pane("Live preview")
+        self.view_pane, self.view_bar, self.view_title = self.pane("Preview")
         self.picture = tk.Label(self.view_pane, width=1, height=1, highlightthickness=0, bd=0)
         self.picture.grid(row=1, column=0, sticky="nsew")
         self.picture.bind("<Configure>", lambda _: self.fit_preview())
@@ -104,12 +161,9 @@ class Monitor:
                               (col + 1) * 36, (row + 1) * 36, "-subsample", 2, 2)
                 self.icons[theme, name] = image
 
-        root.bind("<Configure>", self.on_resize)
-        self.layout(992)
+        self.layout(root.winfo_width())
         self.apply_theme()
-        self.poll()
-        if not self.closed:
-            root.after_idle(lambda: write_json(self.path("monitor-ready"), {"pid": os.getpid()}))
+        write_json(self.path("monitor-ready"), {"pid": os.getpid(), "renderer": "tk", "detail": reason})
 
     def path(self, suffix):
         return self.directory / f"{self.token}.{suffix}"
@@ -138,6 +192,10 @@ class Monitor:
         return button
 
     def on_resize(self, event):
+        if not self.fallback:
+            if self.view and event.widget is self.root:
+                self.view.resize()
+            return
         if event.widget is self.root:
             self.layout(event.width)
 
@@ -291,10 +349,13 @@ class Monitor:
             theme = system_theme(self.root)
             if theme != self.theme:
                 self.theme = theme
-                self.apply_theme()
+                native_title_theme(self.root, theme == "dark")
+                if self.fallback:
+                    self.apply_theme()
         try:
-            self.update_log()
-            self.draw_preview()
+            if self.fallback:
+                self.update_log()
+                self.draw_preview()
         except (OSError, ValueError, tk.TclError):
             pass  # A frame or log can be replaced while the monitor is reading it.
         self.root.after(250, self.poll)
@@ -302,6 +363,7 @@ class Monitor:
     def close(self):
         if not self.closed:
             self.closed = True
+            self.dispose_view()
             self.root.destroy()
 
 

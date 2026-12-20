@@ -6,18 +6,104 @@ import time
 from typing import Literal
 
 from headless_session import file_lock, has_lease, process_alive, read_json, read_session, write_json
-from interactive_session import bridge_request
+from interactive_activity import read_activity
+from worker_log import read_terminal_log
 
 
 HTML = Path(__file__).resolve().parents[1] / "app" / "dist" / "index.html"
 RESOURCE = "ui://blender-engineering/workspace.html"
 
 
-class Workspace:
-    def __init__(self, control):
-        self.control = control
+class _WorkspaceReader:
+    """Read one selected route under a lock without calling Blender for each frame."""
+
+    def __init__(self, route, *, identity=None, legacy=None):
+        self._route = route
+        self._identity = identity
+        self._legacy = legacy
         self._lock = RLock()
         self._summary = {}
+        self._token = None
+
+    def state(self, since="", view="preview"):
+        if view not in ("logs", "preview", "split"):
+            raise ValueError("Unknown workspace view.")
+        with self._lock:
+            mode = "headless"
+            try:
+                mode, directory, port = self._route()
+                offline = {"status": "offline", "mode": mode}
+                session = read_session(directory)
+                if (not session or session["port"] != port or session.get("mode", "headless") != mode
+                        or (self._identity and (session["token"], session["pid"]) != self._identity)
+                        or not process_alive(session["pid"])):
+                    return offline
+                token = session["token"]
+                if mode == "headless" and not has_lease(directory, token):
+                    return offline
+                try:
+                    ready = read_json(directory / f"{token}.ready")
+                except FileNotFoundError:
+                    return offline
+                if (ready["pid"], ready["port"]) != (session["pid"], port):
+                    return offline
+                if token != self._token:
+                    self._token = token
+                    self._summary = {}
+                if view == "logs":
+                    # Do not renew the geometry subscription or pull mesh data.
+                    data = {"status": "ready", "mode": mode}
+                    try:
+                        info = read_json(directory / f"{token}.monitor.json")
+                    except FileNotFoundError:
+                        info = self._summary
+                    for key in ("scene", "file"):
+                        if key in info:
+                            data[key] = info[key]
+                else:
+                    data = self._preview(directory, session, mode, ready, since)
+                if view in ("logs", "split"):
+                    reader = read_activity if mode == "interactive" else read_terminal_log
+                    data["logs"] = reader(directory, token)
+                return data
+            except (KeyError, OSError, RuntimeError, ValueError) as error:
+                return {"status": "error", "mode": mode, "detail": str(error)}
+
+    def _preview(self, directory, session, mode, ready, since):
+        token = session["token"]
+        if ready.get("workspace_protocol"):
+            (directory / f"{token}.workspace-enabled").touch()
+        elif mode == "headless" and self._legacy:
+            self._legacy(directory, session)
+        else:
+            return {"status": "error", "mode": mode,
+                    "detail": "Reconnect the Blender bridge with the updated plugin."}
+        try:
+            revision = (directory / f"{token}.workspace-revision").read_text(encoding="ascii").strip()
+            if since == revision and self._summary.get("revision") == revision:
+                return self._summary.copy()
+            frame = read_json(directory / f"{token}.workspace.json")
+        except FileNotFoundError:
+            return {"status": "starting", "mode": mode}
+        if frame["revision"] != revision:
+            return {"status": "starting", "mode": mode}
+        frame["mode"] = mode
+        self._summary = {key: value for key, value in frame.items() if key != "objects"}
+        return frame
+
+
+class MonitorWorkspace(_WorkspaceReader):
+    """Read only the pinned worker. The native monitor cannot select or launch a session."""
+
+    def __init__(self, directory, token, pid, port, interactive):
+        mode = "interactive" if interactive else "headless"
+        super().__init__(lambda: (mode, Path(directory), port), identity=(token, pid))
+
+
+class Workspace(_WorkspaceReader):
+    def __init__(self, control):
+        super().__init__(control.workspace_route, legacy=self._refresh_legacy)
+        self.control = control
         self._legacy_token = None
 
     def select(self, mode):
@@ -35,45 +121,6 @@ class Workspace:
                             "detail": info.get("detail", "Blender is still starting. Try again.")}
                 return {"status": "starting", "mode": mode}
             except (OSError, ValueError, RuntimeError) as error:
-                return {"status": "error", "mode": mode, "detail": str(error)}
-
-    def state(self, since=""):
-        with self._lock:
-            mode = "headless"
-            try:
-                mode, directory, port = self.control.workspace_route()
-                session = read_session(directory)
-                if not session or session["port"] != port or not process_alive(session["pid"]):
-                    return {"status": "offline", "mode": mode}
-                token = session["token"]
-                if mode == "headless" and not has_lease(directory, token):
-                    return {"status": "offline", "mode": mode}
-                if mode == "interactive" and not (directory / f"{token}.ready").exists():
-                    return {"status": "offline", "mode": mode}
-                ready = read_json(directory / f"{token}.ready")
-                if (ready["pid"], ready["port"]) != (session["pid"], port):
-                    return {"status": "offline", "mode": mode}
-                if not ready.get("workspace_protocol"):
-                    if mode != "headless":
-                        return {"status": "error", "mode": mode,
-                                "detail": "Reconnect the Blender UI bridge with the updated plugin."}
-                    self._refresh_legacy(directory, session)
-                else:
-                    (directory / f"{token}.workspace-enabled").touch()
-                revision = (directory / f"{token}.workspace-revision").read_text(encoding="ascii").strip()
-                if (since == revision and self._summary.get("revision") == revision
-                        and self._summary.get("mode") == mode):
-                    return dict(self._summary, mode=mode)
-                frame = read_json(directory / f"{token}.workspace.json")
-                if frame["revision"] != revision:
-                    return {"status": "starting", "mode": mode}
-                frame["mode"] = mode
-                # Only the current frame is read, and geometry never goes into model-visible content.
-                self._summary = {key: value for key, value in frame.items() if key != "objects"}
-                return frame
-            except FileNotFoundError:
-                return {"status": "starting", "mode": mode}
-            except (KeyError, OSError, RuntimeError, ValueError) as error:
                 return {"status": "error", "mode": mode, "detail": str(error)}
 
     def _refresh_legacy(self, directory, session):
@@ -101,6 +148,8 @@ class Workspace:
 
     @staticmethod
     def _legacy_frame(directory, session, info):
+        from interactive_session import bridge_request
+
         token = session["token"]
         script = Path(__file__).with_name("workspace_geometry.py").resolve()
         code = (
@@ -162,9 +211,10 @@ def register_workspace(server, control):
         return "Opened the local Blender workspace in your browser."
 
     @server.tool(annotations=read_only, meta=app_only)
-    def blender_workspace_state(since: str = "") -> CallToolResult:
-        """Read the current workspace revision for the viewer."""
-        return CallToolResult(content=[], _meta={"workspace": workspace.state(since)})
+    def blender_workspace_state(since: str = "",
+                                view: Literal["logs", "preview", "split"] = "preview") -> CallToolResult:
+        """Read private local logs, preview geometry, or both for the viewer."""
+        return CallToolResult(content=[], _meta={"workspace": workspace.state(since, view)})
 
     @server.tool(annotations=local_action, meta=app_only)
     def blender_workspace_mode(mode: Literal["headless", "interactive"]) -> CallToolResult:

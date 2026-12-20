@@ -14,3 +14,5 @@ On Windows, the launcher applies one compatibility change to the extracted runti
 The monitor's design process used [Unslop](https://heydamir.design/unslop) by Damir Sokolovsky, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 The self-contained 3D workspace includes Three.js, React, Lucide and the MCP Apps SDK. The build embeds license notices for bundled packages in the `licenses` template in [the viewer](app/dist/index.html). Exact dependency versions are in [app/package-lock.json](app/package-lock.json).
+
+The Windows monitor uses the installed Microsoft Edge WebView2 Runtime. The x86, x64 and ARM64 loaders in `vendor/webview2/` are unmodified, Microsoft-signed DLLs from [Microsoft.Web.WebView2 1.0.4402.50](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50). See the [SDK license](vendor/licenses/WebView2-LICENSE.txt) and [third-party notices](vendor/licenses/WebView2-NOTICE.txt).

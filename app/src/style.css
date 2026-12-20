@@ -35,12 +35,20 @@ button:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px s
 svg { width: 17px; height: 17px; stroke-width: 1.7; flex-shrink: 0; }
 .modes { background: var(--hover); padding: 3px; gap: 2px; border-radius: 8px; }
 .modes button { min-height: 27px; font-weight: 500; font-size: 12px; padding: 0 10px; }
+.modes button:last-child { padding: 0 7px; }
 .modes button[aria-pressed=true] { background: var(--active); box-shadow: 0 1px 3px #0001; }
 .content { flex: 1; align-items: stretch; position: relative; min-height: 0; }
+pre.logs { flex: 1; margin: 0; padding: 16px; min-width: 0; overflow: auto; white-space: pre-wrap;
+  overflow-wrap: anywhere; background: light-dark(#fff,#171819); font: 13px/1.55 Consolas, monospace; }
+.split pre.logs { flex: none; width: 31%; border-right: 1px solid var(--line); }
 .stage { position: relative; flex: 1; min-width: 0; background: var(--bg); }
 .model,.software { position: absolute; inset: 0; height: 100%; width: 100%; cursor: grab; touch-action: none; }
 .model:active { cursor: grabbing; }
 .compass { width: 70px; height: 70px; position: absolute; top: 12px; right: 12px; pointer-events: none; }
+.compass canvas { width: 100%; height: 100%; }
+.compass button { position: absolute; top: 26px; left: 26px; border-radius: 50%; min-width: 18px; min-height: 18px;
+  pointer-events: auto; color: white; font-weight: 700; font-size: 10px; }
+.compass button:hover:not(:disabled) { color: white; box-shadow: 0 0 0 2px var(--surface); }
 .actions { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
   background: var(--float); padding: 4px; border: 1px solid var(--line); border-radius: 10px;
   box-shadow: 0 2px 6px #0000000a; gap: 2px; }
@@ -69,6 +77,7 @@ input { padding: 7px 9px; font-size: 13px; background: transparent; border-radiu
 .message .primary:hover:not(:disabled) { background: var(--text); color: var(--surface); opacity: .88; }
 .detail { position: absolute; top: 12px; left: 12px; max-width: calc(100% - 108px);
   padding: 5px 8px; background: var(--float); border-radius: 5px; font-size: 12px; color: var(--muted); pointer-events: none; }
+@media (max-width:839px) { .modes button:last-child { display: none; } }
 @media (max-width:659px) {
   header { padding: 8px; gap: 5px; }
   aside { position: absolute; right: 0; top: 0; bottom: 0; width: min(275px,85vw); box-shadow: -4px 0 16px #0001; }
@@ -80,4 +89,4 @@ input { padding: 7px 9px; font-size: 13px; background: transparent; border-radiu
   .modes { margin-left: auto; }
   .part, .row button { min-height: 40px; }
 }
-@media (max-width:270px) { header img { display: none; } }
+@media (max-width:315px) { header img { display: none; } .modes button { padding: 0 5px; } }

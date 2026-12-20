@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Box, Boxes, Eye, EyeOff, Grid2x2, Maximize, Minus, PanelRight, Plus, RotateCcw, X } from 'lucide-react';
-import { connect, type Bridge, type Mode, type Snapshot } from './bridge';
+import { Box, Columns2, Eye, EyeOff, Grid2x2, Layers, Maximize, Minus, Moon, Plus, RotateCcw, Sun, X } from 'lucide-react';
+import { connect, initialView, type Bridge, type Snapshot, type View } from './bridge';
 import { createViewport } from './viewport';
 
 function IconButton({title, children, action, pressed}: {
@@ -13,6 +13,21 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : 'The session could not be reached.';
 }
 
+function LogPane({text}: {text: string}) {
+  const pane = useRef<HTMLPreElement>(null);
+  const follow = useRef(true);
+  useEffect(() => {
+    if (follow.current && pane.current) pane.current.scrollTop = pane.current.scrollHeight;
+  }, [text]);
+  return <pre ref={pane} className="logs" aria-label="Verbose logs" tabIndex={0}
+    onScroll={({currentTarget: el}) => {
+      follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 20;
+    }}>{text}</pre>;
+}
+
+const system = matchMedia('(prefers-color-scheme: dark)');
+const wide = matchMedia('(min-width: 840px)');
+
 function Workspace() {
   const surface = useRef<HTMLCanvasElement>(null);
   const compass = useRef<HTMLCanvasElement>(null);
@@ -21,7 +36,13 @@ function Workspace() {
   const revision = useRef('');
   const epoch = useRef(0);
   const [session, setSession] = useState<Snapshot>({status:'starting',mode:'headless'});
-  const [loading, setLoading] = useState<Mode>();
+  const [loading, setLoading] = useState(false);
+  const [layout, setLayout] = useState<View>(initialView);
+  const layoutRef = useRef<View>(initialView);
+  const [systemDark, setSystemDark] = useState(system.matches);
+  const [hostTheme, setHostTheme] = useState<string>();
+  const [override, setOverride] = useState<string>();
+  const theme = override || hostTheme || (systemDark ? 'dark' : 'light');
   const [error, setError] = useState('');
   const [modeError, setModeError] = useState('');
   const [graphicsError, setGraphicsError] = useState('');
@@ -35,6 +56,27 @@ function Workspace() {
   const model = useRef('');
   const loadingRef = useRef(false);
   const refresh = useRef<() => void>(() => {});
+
+  function chooseLayout(next: View) {
+    if (next === layoutRef.current) return;
+    epoch.current++;
+    layoutRef.current = next;
+    setLayout(next);
+    refresh.current();
+  }
+  useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
+  useEffect(() => {
+    const change = () => setSystemDark(system.matches);
+    const resize = () => {
+      if (!wide.matches && layoutRef.current === 'split') chooseLayout('preview');
+    };
+    system.addEventListener('change', change);
+    wide.addEventListener('change', resize);
+    return () => {
+      system.removeEventListener('change', change);
+      wide.removeEventListener('change', resize);
+    };
+  }, []);
 
   useEffect(() => {
     try { view.current = createViewport(surface.current!, compass.current!, select); }
@@ -58,7 +100,7 @@ function Workspace() {
       const started = epoch.current;
       try {
         inFlight = true;
-        const next = await bridge.current.state(revision.current);
+        const next = await bridge.current.state(revision.current, layoutRef.current);
         if (closed || started !== epoch.current) return;
         const {objects: parts, ...meta} = next;
         setSession(previous => (parts || previous.revision !== meta.revision)
@@ -87,7 +129,7 @@ function Workspace() {
       }
     }
     refresh.current = poll;
-    connect(stop).then(client => {
+    connect(stop, value => { if (value && !closed) setHostTheme(value); }).then(client => {
       if (closed) { client.dispose(); return; }
       bridge.current = client;
       void poll();
@@ -101,11 +143,12 @@ function Workspace() {
     };
   }, [retry]);
 
-  async function switchMode(mode: Mode) {
+  async function startSession() {
     if (!bridge.current || loadingRef.current) return;
+    const mode = session.mode;
     loadingRef.current = true;
     epoch.current++;
-    setLoading(mode);
+    setLoading(true);
     setError('');
     setModeError('');
     try {
@@ -119,7 +162,7 @@ function Workspace() {
       setModeError(message(e));
     } finally {
       loadingRef.current = false;
-      setLoading(undefined);
+      setLoading(false);
       refresh.current();
     }
   }
@@ -133,9 +176,9 @@ function Workspace() {
     if (id === selected) select('');
   }
   const hasScene = ['ready','limited','empty'].includes(session.status);
-  const showPanel = sidebar && hasScene;
+  const logsOnly = layout === 'logs' && hasScene && !modeError && !error;
+  const showPanel = sidebar && hasScene && !logsOnly;
   const waiting = !!loading || session.status === 'starting';
-  const active = loading || session.mode;
   const visible = objects.length - hidden.size;
   const title = session.scene || 'Blender Engineering';
   const hint = modeError || error || graphicsError || (waiting ? 'Connecting to Blender…' :
@@ -145,26 +188,32 @@ function Workspace() {
     <header>
       <img width="29" height="29" src={document.querySelector<HTMLLinkElement>('link[rel=icon]')!.href} alt="" />
       <h1 title={session.file || title} dir="auto">{title}</h1>
-      <div className="modes" role="group" aria-label="Blender mode">
-        {(['headless','interactive'] as const).map(mode =>
-          <button key={mode} disabled={!!loading || !bridge.current}
-            title={mode === 'headless' && active === 'interactive'
-              ? 'Resume separate headless session. Edits in Blender stay in its window.' : undefined}
-            aria-pressed={active === mode} onClick={() => switchMode(mode)}>
-            {mode === 'headless' ? 'Headless' : 'Interactive'}
-          </button>)}
+      <div className="modes" role="group" aria-label="Workspace view">
+        <button aria-pressed={layout === 'logs'} onClick={() => chooseLayout('logs')}>Verbose logs</button>
+        <button aria-pressed={layout === 'preview'} onClick={() => chooseLayout('preview')}>Preview</button>
+        <IconButton title="Show logs and preview together" pressed={layout === 'split'}
+          action={() => chooseLayout(layout === 'split' ? 'preview' : 'split')}><Columns2/></IconButton>
       </div>
-      {hasScene && <IconButton title="Objects" pressed={showPanel} action={() => setSidebar(!sidebar)}><PanelRight/></IconButton>}
+      <IconButton title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
+        action={() => setOverride(theme === 'dark' ? 'light' : 'dark')}>
+        {theme === 'dark' ? <Sun/> : <Moon/>}
+      </IconButton>
+      {hasScene && !logsOnly && <IconButton title="Layers" pressed={showPanel} action={() => setSidebar(!sidebar)}><Layers/></IconButton>}
     </header>
-    <div className="content">
-      <section className="stage" aria-label="Model viewport">
+    <div className={'content ' + layout}>
+      {(logsOnly || layout === 'split') && <LogPane text={session.logs || ''}/>}
+      <section className="stage" aria-label="Model viewport" hidden={logsOnly}>
         <canvas className="model" ref={surface} aria-label="3D model" tabIndex={0}
           onKeyDown={e => {
             if (e.key === 'Escape') select('');
             if (e.key.toLowerCase() === 'f') view.current?.fit(selected);
           }}
           onDoubleClick={() => view.current?.fit(selected)}/>
-        <canvas ref={compass} className="compass" width="140" height="140" hidden={!objects.length || !!graphicsError} aria-hidden="true"/>
+        <div className="compass" hidden={!objects.length || !!graphicsError} role="group" aria-label="Orientation">
+          <canvas ref={compass} width="140" height="140" aria-hidden="true"/>
+          {['X','Y','Z'].map((axis, i) => <button key={axis} title={axis + ' axis · click again to reverse'}
+            aria-label={axis + ' axis'} onClick={() => view.current?.orient(i)}>{axis}</button>)}
+        </div>
         {hasScene && !!objects.length && !graphicsError && <div className="actions">
           <IconButton title="Zoom in" action={() => view.current?.zoom(1.25)}><Plus/></IconButton>
           <IconButton title="Zoom out" action={() => view.current?.zoom(.8)}><Minus/></IconButton>
@@ -183,16 +232,16 @@ function Workspace() {
                 if (bridge.current) refresh.current();
                 else setRetry(n => n + 1);
               }}>Retry</button> :
-              !hasScene && !waiting && bridge.current && <button className="primary" onClick={() => switchMode(active)}>
-                {active === 'interactive' ? 'Open Blender' : 'Start headless'}
+              !hasScene && !waiting && bridge.current && <button className="primary" onClick={startSession}>
+                Start Blender
               </button>}
             </>}
         </div>}
         {hasScene && !!objects.length && !showMessage && session.detail && <div className="detail">{session.detail}</div>}
       </section>
       {showPanel && <aside>
-        <div className="objectTitle"><Boxes/><h2>Objects</h2><span>{objects.length}</span>
-          <IconButton title="Close object list" action={() => setSidebar(false)}><X/></IconButton>
+        <div className="objectTitle"><Layers/><h2>Layers</h2><span>{objects.length}</span>
+          <IconButton title="Close layers" action={() => setSidebar(false)}><X/></IconButton>
         </div>
         {objects.length > 8 && <input type="search" placeholder="Find an object" aria-label="Find an object"
           value={filter} onChange={e => setFilter(e.target.value)}/>}

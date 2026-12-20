@@ -34,7 +34,7 @@ Clone or download this repository, then open its folder in a terminal.
 
 | Client | How to start |
 | --- | --- |
-| Claude Desktop | Run `python scripts/build_claude_desktop.py`. Under **Settings → Extensions**, install the generated `blender-engineering-0.7.0.mcpb` from the parent folder. This installs the local server and viewer. |
+| Claude Desktop | Run `python scripts/build_claude_desktop.py`. Under **Settings → Extensions**, install the generated `blender-engineering-0.7.1.mcpb` from the parent folder. This installs the local server and viewer. |
 | Claude Code | From your modeling project, run `claude --plugin-dir "/absolute/path/to/blender-engineering-plugin"`. Look for `plugin:blender-engineering:blender_lab` in `/mcp`. |
 | GitHub Copilot CLI | Run `copilot --plugin-dir .` |
 | VS Code Copilot Chat | In user settings, add the plugin folder’s absolute path to `chat.pluginLocations` with value `true`, then reload the window. |
@@ -45,15 +45,19 @@ Clone or download this repository, then open its folder in a terminal.
 
 > Open my saved bracket in Blender and tell me the scene name and dimensions.
 
-**Headless is the default.** The plugin keeps your Blender scene running between requests. On Windows, a small monitor shows its activity.
+**Headless is the default.** The plugin keeps your Blender scene running between requests. On Windows the monitor opens automatically with the 3D preview.
 
 ### Inspect the model in 3D
 
 Ask **“Open the Blender workspace.”** In a terminal or a client without embedded MCP Apps, ask **“Open the Blender workspace in my browser.”** Both use the same local viewer.
 
-Drag to orbit, scroll to zoom and double-click a part in the list to frame it. The eye hides it only in the viewer. Geometry refreshes automatically, with no model calls or tokens for preview updates. Large scenes may show simplified geometry.
+- **Preview** shows the live model. Drag to orbit, scroll to zoom or click an X, Y or Z axis to look straight along it. Click again to reverse.
+- **Layers** lists the parts. Double-click to frame a part. The eye hides it only in the viewer.
+- **Verbose logs** shows activity. Use the split icon on wider windows to see both views.
 
-**Interactive** opens the current model in Blender. **Headless** resumes the separate background session. Edits made in the Blender window stay there. Closing the 3D view stops its updates. Use the Windows activity monitor to stop the bridge.
+Switching views keeps your Blender session, camera and hidden layers. Preview updates run locally and use no model tokens. Large scenes may show simplified geometry.
+
+Closing a browser tab or embedded panel stops its updates. Closing the Windows monitor stops its bridge.
 
 <details>
 <summary>How the Windows monitor and Blender windows work</summary>
@@ -62,10 +66,10 @@ Ask **“Show the model you’re editing in Blender”** to see it and continue 
 
 | Windows mode | What you see | When you close the activity window |
 | --- | --- | --- |
-| Headless (default) | Activity log and live preview | Stops the worker and bridge. The monitor asks before discarding possible edits. |
-| Interactive | Blender’s UI and the same monitor, with preview hidden | Stops the monitored bridge. Your Blender window and scene stay open. |
+| Background Blender (default) | Monitor opens on Preview | Stops the worker and bridge. The monitor asks before discarding possible edits. |
+| Visible Blender | Blender’s UI and the monitor on Verbose logs | Stops the monitored bridge. Your Blender window and scene stay open. |
 
-The eye toggles the preview. Local scripts refresh it after requests, using no model tokens. Minimize the monitor to keep working. If an existing Blender window needs its bridge enabled, click **Start MCP Bridge Server** in the MCP add-on preferences. [View the monitor](assets/session-monitor.png)
+The Windows monitor uses Microsoft Edge WebView2. If the runtime is unavailable, the monitor falls back to a static preview. Minimize the monitor to keep working. If an existing Blender window needs its bridge enabled, click **Start MCP Bridge Server** in the MCP add-on preferences. [View the monitor](assets/session-monitor.png)
 
 </details>
 

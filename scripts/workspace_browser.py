@@ -1,4 +1,4 @@
-"""Serve only the bundled viewer and its two actions on a private loopback URL."""
+"""Serve the bundled viewer and its local actions on a private loopback URL."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import secrets
@@ -77,10 +77,13 @@ class _Viewer(BaseHTTPRequestHandler):
                 return self._respond(400)
             workspace = self.server.viewer.workspace
             if self.path == self.server.root + "blender_workspace_state":
-                if set(args) - {"since"} or not isinstance(args.get("since", ""), str):
+                if (set(args) - {"since", "view"} or not isinstance(args.get("since", ""), str)
+                        or args.get("view", "preview") not in ("preview", "logs", "split")):
                     return self._respond(400)
                 result = workspace.state(**args)
             elif self.path == self.server.root + "blender_workspace_mode":
+                if not hasattr(workspace, "select"):
+                    return self._respond(403)
                 if set(args) != {"mode"} or args["mode"] not in ("headless", "interactive"):
                     return self._respond(400)
                 result = workspace.select(**args)

@@ -145,7 +145,8 @@ def check_session(client, folder, env):
     wait_for("actual MCP request in the activity log", lambda: log.exists() and "execute_blender_code" in
              log.read_text(encoding="utf-8", errors="replace"))
     assert not enabled.exists() and not png.exists()
-    # Exercise the same private toggle marker the monitor uses. The Blender timer renders without another MCP call.
+    assert not (state / f"{token}.workspace-enabled").exists(), "Verbose logs subscribed to geometry"
+    # Exercise the static fallback on the same listener without another MCP call.
     enabled.write_text("light", encoding="ascii")
     wait_for("geometry preview", lambda: png.exists() and png.stat().st_size > 200)
     assert png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
@@ -165,8 +166,27 @@ def check_session(client, folder, env):
 
 
 @contextmanager
+def private_profile():
+    # WebView2 utility processes can release profile and temp files after the
+    # host window exits. Retry cleanup only for this test's private directory.
+    temporary = tempfile.TemporaryDirectory(prefix="blender-interactive-monitor-")
+    try:
+        yield temporary.name
+    finally:
+        deadline = time.monotonic() + 90
+        while True:
+            try:
+                temporary.cleanup()
+                break
+            except OSError as error:
+                if getattr(error, "winerror", 0) not in (5, 32, 145) or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.5)
+
+
+@contextmanager
 def private_session(executable):
-    with tempfile.TemporaryDirectory(prefix="blender-interactive-monitor-") as temporary:
+    with private_profile() as temporary:
         folder = Path(temporary)
         env = prepare_profile(folder, executable)
         with reserve_port() as ui, reserve_port() as headless:

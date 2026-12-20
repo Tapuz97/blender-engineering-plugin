@@ -53,10 +53,21 @@ def check_view(client, directory):
 
     assert viewer("state")["status"] == "offline"
     assert viewer("mode", mode="headless")["status"] == "starting"
+    token = json.loads((directory / "session.json").read_text())["token"]
+    host = json.loads((directory / f"{token}.monitor-ready").read_text())
+    if host["renderer"] == "webview2":
+        # The native preview must subscribe independently before any MCP view does.
+        wait_for("native 3D monitor", (directory / f"{token}.workspace.json").exists)
+        assert not (directory / f"{token}.preview-enabled").exists()
+    else:
+        assert host["renderer"] == "tk" and host["detail"]
+        print("Static fallback:", host["detail"])
+    logs = wait_for("first terminal output", lambda: viewer("state", view="logs").get("logs"))
+    assert "Blender" in logs
     initial = wait_for("initial geometry", changed)
+    assert "logs" not in initial
     cube, = initial["objects"]
     assert cube["name"] == "Cube" and len(b64decode(cube["indices"])) == 12 * 3 * 4
-    token = json.loads((directory / "session.json").read_text())["token"]
     monitor = directory / f"{token}.monitor.json"
     assert json.loads(monitor.read_text())["requests"] == 0
 
@@ -67,6 +78,12 @@ def check_view(client, directory):
     for _ in range(3):
         stable = viewer("state", since=updated["revision"])
         assert stable["revision"] == updated["revision"] and "objects" not in stable
+    logs = viewer("state", view="logs", since=initial["revision"])
+    assert logs["status"] == "ready" and logs["scene"] == updated["scene"]
+    assert "objects" not in logs and "revision" not in logs
+    both = viewer("state", view="split", since=updated["revision"])
+    assert both["logs"].startswith(logs["logs"]) and "objects" not in both
+    assert "logs" not in viewer("state", since=updated["revision"])
     assert json.loads(monitor.read_text())["requests"] == 1
 
 
@@ -86,7 +103,7 @@ def main():
                 manage(env, "stop", "--discard")
                 for pid in monitors:
                     wait_for("test monitor shutdown", lambda: not process_alive(pid))
-    print("PASS: MCP App registration, private geometry, one edit, no Blender requests from refreshes")
+    print("PASS: MCP App registration, private logs and geometry, one edit, no Blender requests from refreshes")
 
 
 if __name__ == "__main__":

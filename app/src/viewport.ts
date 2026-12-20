@@ -76,28 +76,32 @@ export function createViewport(canvas: HTMLCanvasElement, compass: HTMLCanvasEle
     {label: 'Z', color: '#337ec7', vector: new Vector3(0, 0, 1)}
   ];
   const pen = compass.getContext('2d')!;
+  const buttons = compass.parentElement!.querySelectorAll('button');
   function drawCompass() {
     pen.setTransform(2, 0, 0, 2, 70, 70);
     pen.clearRect(-35, -35, 70, 70);
-    pen.textAlign = 'center';
-    pen.textBaseline = 'middle';
-    pen.font = 'bold 10px system-ui';
     const q = camera.quaternion.clone().invert();
-    const projected = axes.map(axis => ({...axis, d: axis.vector.clone().applyQuaternion(q)}));
-    for (const {d, color, label} of projected.sort((a, b) => a.d.z - b.d.z)) {
-      const x = d.x * 24, y = -d.y * 24;
+    const projected = axes.map((axis, i) => ({...axis, button: buttons[i], d: axis.vector.clone().applyQuaternion(q)}));
+    const used: Vector2[] = [];
+    for (const {d, color, button} of projected.sort((a, b) => b.d.z - a.d.z)) {
+      const point = new Vector2(d.x * 25, -d.y * 25);
+      // Keep both handles clickable when two projected axes line up.
+      for (const other of used) {
+        if (point.distanceTo(other) < 18) {
+          const delta = point.clone().sub(other);
+          if (!delta.lengthSq()) delta.set(-other.y, other.x);
+          point.copy(other).addScaledVector(delta.normalize(), 18);
+        }
+      }
+      used.push(point);
       pen.strokeStyle = color;
       pen.lineWidth = 1.5;
       pen.beginPath();
-      pen.moveTo(-x * .6, -y * .6);
-      pen.lineTo(x, y);
+      pen.moveTo(-d.x * 15, d.y * 15);
+      pen.lineTo(point.x, point.y);
       pen.stroke();
-      pen.beginPath();
-      pen.arc(x, y, 7.5, 0, 2 * Math.PI);
-      pen.fillStyle = color;
-      pen.fill();
-      pen.fillStyle = 'white';
-      pen.fillText(label, x, y + .5);
+      button.style.transform = 'translate(' + point.x + 'px,' + point.y + 'px)';
+      button.style.backgroundColor = color;
     }
   }
   function render() {
@@ -219,6 +223,18 @@ export function createViewport(canvas: HTMLCanvasElement, compass: HTMLCanvasEle
       render();
     },
     fit,
+    orient(index: number) {
+      const direction = camera.position.clone().sub(orbit.target);
+      const distance = direction.length();
+      const axis = axes[index].vector.clone();
+      if (direction.normalize().dot(axis) > .99999) axis.negate();
+      // OrbitControls uses Z up. Keep a tiny offset at either pole so Y
+      // consistently points up when looking down onto the XY plane.
+      if (index === 2) axis.y = -1e-6;
+      camera.position.copy(orbit.target).addScaledVector(axis.normalize(), distance);
+      orbit.update();
+      render();
+    },
     zoom(factor: number) {
       camera.zoom = Math.max(orbit.minZoom, Math.min(orbit.maxZoom, camera.zoom * factor));
       updateProjection();

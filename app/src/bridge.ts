@@ -1,6 +1,7 @@
 import { App } from '@modelcontextprotocol/ext-apps';
 
 export type Mode = 'headless' | 'interactive';
+export type View = 'logs' | 'preview' | 'split';
 export type Part = {
   id: string;
   name: string;
@@ -16,6 +17,7 @@ export type Snapshot = {
   revision?: string;
   detail?: string;
   objects?: Part[];
+  logs?: string;
 };
 type Reply = {
   _meta?: Record<string, unknown>;
@@ -28,11 +30,10 @@ const local = window.parent === window && location.protocol === 'http:' &&
   ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) &&
   location.pathname.startsWith('/workspace/');
 
-export async function connect(onClose: () => void) {
-  const app = new App({name: 'Blender Engineering', version: '0.7.0'}, {});
-  const applyTheme = (theme?: string) => {
-    if (theme) document.documentElement.dataset.theme = theme;
-  };
+export const initialView: View = local && location.hash === '#logs' ? 'logs' : 'preview';
+
+export async function connect(onClose: () => void, applyTheme: (theme?: string) => void) {
+  const app = new App({name: 'Blender Engineering', version: '0.7.1'}, {});
   if (!local) {
     app.onhostcontextchanged = context => applyTheme(context.theme);
     app.onteardown = () => { onClose(); return {}; };
@@ -66,7 +67,8 @@ export async function connect(onClose: () => void) {
     return data as Snapshot;
   }
   return {
-    state: (since?: string) => call('blender_workspace_state', since ? {since} : {}),
+    state: (since: string, view: View) => call('blender_workspace_state',
+      since && view !== 'logs' ? {since, view} : {view}),
     switchMode: (mode: Mode) => call('blender_workspace_mode', {mode}),
     dispose: () => { if (!local) void app.close(); }
   };

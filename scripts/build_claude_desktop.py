@@ -35,7 +35,8 @@ def build():
     if not workspace.is_file():
         raise SystemExit("Build the workspace in app/ first (npm ci and npm run build).")
     files = {workspace, BUNDLE, ROOT / "THIRD_PARTY.md", ROOT / "README.md"}
-    for pattern in ("scripts/*.py", "assets/*", "skills/**/*.md", "vendor/licenses/*.txt"):
+    for pattern in ("scripts/*.py", "assets/*", "skills/**/*.md", "vendor/licenses/*.txt",
+                    "vendor/webview2/*/WebView2Loader.dll"):
         files.update(path for path in ROOT.glob(pattern) if path.is_file())
     files.discard(Path(__file__).resolve())
 
