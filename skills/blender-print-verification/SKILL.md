@@ -14,7 +14,7 @@ Inspect the intended parts and evaluated geometry, not an arbitrary selection or
 - Investigate intersections and thin regions where relevant using suitable geometry tests or an installed 3D Print Toolbox. Capability-check the add-on/operator first; never imply the helper performed checks absent from its output. A watertight mesh can still contain self-intersections or a wall too thin for the intended process.
 - Compare local feature sizes and wall thickness against stated manufacturing requirements when supplied. State any process assumptions. Do not claim slicer, layer, printer-profile, support, strength, or physical-fit validation: these are outside this plugin's v1 workflow.
 
-Report findings in chat. A check by itself creates no `.blend`, export, or standalone report file. Use [engineering modeling](../blender-engineering-modeling/SKILL.md) only when repairs are requested.
+Report findings in chat. A check by itself creates no `.blend`, export, or standalone report file. Use [engineering modeling](../blender-engineering/SKILL.md) only when repairs are requested.
 
 ## Requested exports
 

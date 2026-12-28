@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "blender_lab": {
+    "blender-10x-mcp": {
       "type": "stdio",
       "command": "python",
       "args": [

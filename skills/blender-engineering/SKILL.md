@@ -1,11 +1,13 @@
 ---
-name: blender-engineering-modeling
-description: Create or revise dimensioned mechanical parts in an existing Blender project, preserve editable construction, verify dimensions, and save one new editable revision for a successful modeling request.
+name: blender-engineering
+description: Design or revise mechanical parts in Blender for engineering and 3D printing. Preserve editable construction, verify dimensions and save one editable revision per successful modeling request.
 ---
 
-# Engineering modeling
+# Blender engineering
 
-Start from the current scene and project conventions. Use [Blender setup](../blender-setup/SKILL.md) if the live session or capabilities are unverified, and [runtime execution](../blender-setup/references/runtime.md) for bundled helpers.
+Use the plugin's `blender-10x-mcp` server. Start from the current scene and project conventions. Follow [Blender setup](../blender-setup/SKILL.md) to connect or recover the session and [runtime execution](../blender-setup/references/runtime.md) for bundled helpers.
+
+Use the relevant companion skill for [assembly fit](../blender-assembly-fit/SKILL.md), [print verification](../blender-print-verification/SKILL.md) or [add-on management](../blender-addons/SKILL.md). For inspection alone, report findings in chat and leave the model and files unchanged.
 
 ## Before editing
 

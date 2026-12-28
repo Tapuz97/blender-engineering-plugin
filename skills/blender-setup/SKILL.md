@@ -16,7 +16,7 @@ Use the official Blender Lab backend packaged with this plugin. Treat the instal
 
 ## Identify the connection
 
-When Blender is closed or the bridge is offline, search the host's tool catalog for `get_blender_session_status` and `start_blender_session`. These are provided by the Blender Engineering plugin's `blender_lab` MCP server. A similarly named Blender integration may expose a different tool set.
+When Blender is closed or the bridge is offline, search the host's tool catalog for `get_blender_session_status` and `start_blender_session`. These are provided by the Blender Engineering plugin's `blender-10x-mcp` MCP server. A similarly named Blender integration may expose a different tool set.
 
 - Call `get_blender_session_status()` first. Check the configured mode, active route, interactive bridge and managed headless worker.
 - Default to the persistent headless worker. Call `start_blender_session(mode="configured")` to honor the user's configured default, or `mode="headless"` for an explicit headless request. Use `mode="interactive"` when the user asks for the Blender UI or needs work in an open, unsaved UI scene. After startup, check the returned status and active mode before issuing a scene query.

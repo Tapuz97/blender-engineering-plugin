@@ -15,4 +15,4 @@ Use the current project and actual component geometry. Verify the live session t
 
 Report the parts/poses checked, measured gaps or overlap evidence in millimeters, required tolerance, and limitations of the method. Label results as geometric checks; physical fit, compliance, fastener tolerances, print shrinkage, temperatures, and load capacity remain unverified unless separately tested.
 
-This is a read-only workflow unless the user requests a correction. Create no revision, export, or standalone report for checks alone. If correction is authorized, use [engineering modeling](../blender-engineering-modeling/SKILL.md) to edit and save one new revision, then repeat the affected interface checks.
+This is a read-only workflow unless the user requests a correction. Create no revision, export, or standalone report for checks alone. If correction is authorized, use [engineering modeling](../blender-engineering/SKILL.md) to edit and save one new revision, then repeat the affected interface checks.

@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
   "mcpServers": {
-    "blender_lab": {
+    "blender-10x-mcp": {
       "type": "stdio",
       "command": "python",
       "args": [

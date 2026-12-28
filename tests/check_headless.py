@@ -26,10 +26,11 @@ def connect(env):
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8",
     ) as process:
         try:
-            request(process, 1, "initialize", {
+            info = request(process, 1, "initialize", {
                 "protocolVersion": "2024-11-05", "capabilities": {},
                 "clientInfo": {"name": "headless-regression", "version": "1"},
             })
+            assert info["serverInfo"]["name"] == "blender-10x-mcp", info["serverInfo"]
             send(process, {"method": "notifications/initialized"})
             yield process
         finally:

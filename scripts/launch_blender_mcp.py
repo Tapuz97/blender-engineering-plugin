@@ -1,4 +1,4 @@
-"""Start the pinned Blender Lab stdio server from a private, shared cache."""
+"""Run blender-10x-mcp over stdio with or without the Blender Engineering plugin."""
 import hashlib
 import json
 import os
@@ -11,6 +11,7 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parent.parent
+SERVER_NAME = 'blender-10x-mcp'
 BUNDLE = ROOT / 'vendor' / 'blender-1.0.3.mcpb'
 DIGEST = 'd6fe04dd17767f7c7fb452142f1f0e6787db575db49f3976a166142683b5b97e'
 
@@ -178,7 +179,7 @@ def serve():
                 'filepath before editing. The Windows monitor and its preview update locally from scripts. '
                 'Open the interactive 3D viewer with open_blender_workspace or, for a terminal, '
                 'open_blender_workspace_in_browser. Leave preview refreshes to the viewer.')
-    server = EngineeringServer('blender-mcp', instructions=str(prompts['initial_instructions']) + '\n\n' + recovery)
+    server = EngineeringServer(SERVER_NAME, instructions=str(prompts['initial_instructions']) + '\n\n' + recovery)
     server.add_tool(control.get_blender_session_status, annotations=ToolAnnotations(readOnlyHint=True))
     server.add_tool(control.start_blender_session, annotations=ToolAnnotations(destructiveHint=False))
     server.add_tool(control.show_blender_monitor, annotations=ToolAnnotations(destructiveHint=False))
