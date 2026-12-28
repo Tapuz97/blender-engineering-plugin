@@ -11,6 +11,7 @@ from urllib.request import Request, urlopen
 NPM = shutil.which('npm')
 VERSION_FILES = [
     'plugin.json', '.codex-plugin/plugin.json', '.claude-plugin/plugin.json',
+    '.cursor-plugin/plugin.json', 'gemini-extension.json',
     '.claude-plugin/marketplace.json', 'app/src/bridge.ts', 'README.md',
     'skills/blender-setup/references/runtime.md',
 ]
@@ -97,6 +98,7 @@ def check():
         if name:
             assert package['resolved'].startswith('https://registry.npmjs.org/'), name
             assert package['integrity'].startswith('sha512-'), name
+    subprocess.run([sys.executable, '-B', 'tests/check_manifests.py'], check=True)
     print('Validated plugin', current, flush=True)
     run('ci')
     subprocess.run([NPM,'run','build'],cwd='app',check=True)

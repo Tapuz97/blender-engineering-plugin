@@ -1,14 +1,27 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "blender-engineering",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "description": "Control Blender through the official Blender Lab MCP and use engineering workflows for printable parts.",
   "extensions": {
     "com.openai": {
       "interface": {
         "logo": "./assets/icon.svg",
-        "composerIcon": "./assets/icon-small.svg"
-      }
+        "composerIcon": "./assets/icon-small.svg",
+        "displayName": "Blender Engineering",
+        "shortDescription": "Model and verify Blender parts",
+        "longDescription": "Control Blender through the official Blender Lab MCP and use engineering workflows for printable parts.",
+        "developerName": "Blender Engineering contributors",
+        "category": "Productivity",
+        "defaultPrompt": [
+          "Show me the active Blender scene and its dimensions.",
+          "Check the selected mesh for 3D printing."
+        ]
+      },
+      "requires_local_executor": true
     }
+  },
+  "author": {
+    "name": "Blender Engineering contributors"
   }
 }

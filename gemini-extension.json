@@ -1,0 +1,12 @@
+{
+  "name": "blender-engineering",
+  "version": "0.7.3",
+  "mcpServers": {
+    "blender_lab": {
+      "command": "python",
+      "args": [
+        "${extensionPath}/scripts/launch_blender_mcp.py"
+      ]
+    }
+  }
+}

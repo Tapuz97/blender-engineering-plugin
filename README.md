@@ -28,13 +28,16 @@ codex plugin add blender-engineering@blender-engineering-local
 ```
 
 <details>
-<summary>Using Claude or GitHub Copilot?</summary>
+<summary>Using ChatGPT, Claude, Cursor, Gemini CLI or GitHub Copilot?</summary>
 
-Clone or download this repository, then open its folder in a terminal.
+Clone or download this repository, then open its folder in a terminal. Choose one integration per client. Each uses the same local Python launcher and Blender Lab bundle. Clients without MCP Apps can open the workspace in a browser.
 
 | Client | How to start |
 | --- | --- |
-| Claude Desktop | Run `python scripts/build_claude_desktop.py`. Under **Settings → Extensions**, install the generated `blender-engineering-0.7.2.mcpb` from the parent folder. This installs the local server and viewer. |
+| [ChatGPT or Codex](https://developers.openai.com/plugins/build/plugins) | For clients supporting local plugin import, package the repository contents with `plugin.json`, `mcp.json` and `skills/` at the archive root. The Blender server requires a local executor with access to your machine. |
+| [Cursor](https://cursor.com/docs/plugins/building) | Use the native `.cursor-plugin/plugin.json` entry. Its explicit `.mcp.json` uses the supported Claude-compatible root variable. |
+| [Gemini CLI](https://geminicli.com/docs/extensions/reference/) | Link the local plugin directory with the Gemini CLI extension manager and start a new session. |
+| Claude Desktop | Run `python scripts/build_claude_desktop.py`. Under **Settings → Extensions**, install the generated `blender-engineering-0.7.3.mcpb` from the parent folder. This installs the local server and viewer. |
 | Claude Code | From your modeling project, run `claude --plugin-dir "/absolute/path/to/blender-engineering-plugin"`. Look for `plugin:blender-engineering:blender_lab` in `/mcp`. |
 | GitHub Copilot CLI | Run `copilot --plugin-dir .` |
 | VS Code Copilot Chat | In user settings, add the plugin folder’s absolute path to `chat.pluginLocations` with value `true`, then reload the window. |
