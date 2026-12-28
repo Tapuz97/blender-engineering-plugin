@@ -1,0 +1,43 @@
+name: Refresh Blender dependencies
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 4 * * 1'
+permissions:
+  contents: read
+concurrency: blender-dependency-refresh
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check pinned binary hashes
+        run: python .github/maintenance/vendors.py
+      - name: Refresh compatible dependencies, typecheck, build and run tests
+        run: python .github/maintenance/viewer.py --refresh
+      - name: Publish validated viewer changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add -- app/package.json app/package-lock.json app/src/bridge.ts app/dist/index.html \
+            plugin.json .codex-plugin/plugin.json .claude-plugin/plugin.json .claude-plugin/marketplace.json \
+            README.md skills/blender-setup/references/runtime.md
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Refresh compatible Blender workspace dependencies"
+          gh auth setup-git
+          git push origin HEAD:main
+          test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/main | cut -f1)"
+      - name: Compare Blender Lab and WebView2 pins with official releases
+        if: always() && !cancelled()
+        run: python .github/maintenance/vendors.py --online

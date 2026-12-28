@@ -85,3 +85,9 @@ The Windows monitor uses Microsoft Edge WebView2. If the runtime is unavailable,
 Each completed modeling change saves one new editable `.blend` revision. Measurements appear in chat. Exports and reports are saved only when you ask.
 
 [Headless setup and connection settings](skills/blender-setup/references/runtime.md#headless-setup-and-connection-settings) · [Verification checks](tests/smoke-checklist.md) · [Credits and licenses](THIRD_PARTY.md)
+
+## Dependency updates
+
+**Refresh Blender dependencies** runs on Mondays at 04:41 UTC and on manual dispatch from main. It updates exact viewer dependencies within their compatible release line, excluding prereleases. A major version change or a 0.x minor change needs review. The workflow increments the plugin patch version, regenerates the viewer and publishes only after type checking, building, checking local binary hashes and running offline viewer, session recovery and activity tests. **Validate Blender Engineering** also runs on main pushes and pull requests.
+
+The refresh compares the Blender Lab bundle, companion extension and three WebView2 loaders against official release downloads. New versions generate review warnings. Failed downloads and hash mismatches fail the check. Binary updates require separate signature, license and runtime checks, including the Windows monitor and Blender extension pairing. Automation leaves installed Blender profiles, add-ons and WebView2 runtimes untouched.

@@ -1,2 +1,4 @@
 # Preserve the compiled document byte-for-byte, including Three.js shader strings.
 app/dist/index.html -text -diff linguist-generated=true
+app/src/style.css text eol=lf
+assets/icon.svg text eol=crlf
