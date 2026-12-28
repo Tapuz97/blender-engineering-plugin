@@ -34,7 +34,7 @@ Clone or download this repository, then open its folder in a terminal.
 
 | Client | How to start |
 | --- | --- |
-| Claude Desktop | Run `python scripts/build_claude_desktop.py`. Under **Settings → Extensions**, install the generated `blender-engineering-0.7.1.mcpb` from the parent folder. This installs the local server and viewer. |
+| Claude Desktop | Run `python scripts/build_claude_desktop.py`. Under **Settings → Extensions**, install the generated `blender-engineering-0.7.2.mcpb` from the parent folder. This installs the local server and viewer. |
 | Claude Code | From your modeling project, run `claude --plugin-dir "/absolute/path/to/blender-engineering-plugin"`. Look for `plugin:blender-engineering:blender_lab` in `/mcp`. |
 | GitHub Copilot CLI | Run `copilot --plugin-dir .` |
 | VS Code Copilot Chat | In user settings, add the plugin folder’s absolute path to `chat.pluginLocations` with value `true`, then reload the window. |

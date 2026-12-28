@@ -6,7 +6,7 @@
   "plugins": [
     {
       "name": "blender-engineering",
-      "version": "0.7.1",
+      "version": "0.7.2",
       "description": "Control Blender through the official Blender Lab MCP and use engineering workflows for printable parts.",
       "source": "./"
     }

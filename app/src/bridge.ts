@@ -33,7 +33,7 @@ const local = window.parent === window && location.protocol === 'http:' &&
 export const initialView: View = local && location.hash === '#logs' ? 'logs' : 'preview';
 
 export async function connect(onClose: () => void, applyTheme: (theme?: string) => void) {
-  const app = new App({name: 'Blender Engineering', version: '0.7.1'}, {});
+  const app = new App({name: 'Blender Engineering', version: '0.7.2'}, {});
   if (!local) {
     app.onhostcontextchanged = context => applyTheme(context.theme);
     app.onteardown = () => { onClose(); return {}; };
