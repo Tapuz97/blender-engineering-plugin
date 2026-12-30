@@ -8,6 +8,8 @@
 
 One plugin installs the **`blender-10x-mcp`** local server and five skills. Start with **`blender-engineering`** for modeling. The other skills cover [setup](skills/blender-setup/SKILL.md), [assembly fit](skills/blender-assembly-fit/SKILL.md), [print verification](skills/blender-print-verification/SKILL.md) and [add-ons](skills/blender-addons/SKILL.md).
 
+For FDM parts with recessed screws, [check the counterbore in print order](skills/blender-print-verification/SKILL.md#counterbores-facing-the-build-plate). The skill recommends a sacrificial bridge layer for suitable downward-facing recesses and explains how to verify the slice and finished fit.
+
 ## Prerequisites
 
 - **Blender 5.1 or newer** with the **Blender Lab MCP** extension.
@@ -39,7 +41,7 @@ Clone or download this repository, then open its folder in a terminal. Choose on
 | [Local plugin import](https://developers.openai.com/plugins/build/plugins) | From the source checkout, run `python scripts/build_plugin.py`. Import the single ZIP from the parent folder in a client that supports local execution. |
 | [Cursor](https://cursor.com/docs/plugins/building) | Use the native `.cursor-plugin/plugin.json` entry. Its explicit `.mcp.json` uses the supported Claude-compatible root variable. |
 | [Gemini CLI](https://geminicli.com/docs/extensions/reference/) | Link the local plugin directory with the Gemini CLI extension manager and start a new session. |
-| Claude Desktop | For the standalone server and viewer, run `python scripts/build_claude_desktop.py` in the source checkout. Install `blender-10x-mcp-0.8.1.mcpb` from the parent folder under **Settings → Extensions**. Use the Claude Code plugin for all five skills. |
+| Claude Desktop | For the standalone server and viewer, run `python scripts/build_claude_desktop.py` in the source checkout. Install `blender-10x-mcp-0.8.2.mcpb` from the parent folder under **Settings → Extensions**. Use the Claude Code plugin for all five skills. |
 | Claude Code | From your modeling project, run `claude --plugin-dir "/absolute/path/to/blender-engineering-plugin"`. Look for `plugin:blender-engineering:blender-10x-mcp` in `/mcp`. |
 | GitHub Copilot CLI | Run `copilot --plugin-dir .` |
 | VS Code Copilot Chat | In user settings, add the plugin folder’s absolute path to `chat.pluginLocations` with value `true`, then reload the window. |

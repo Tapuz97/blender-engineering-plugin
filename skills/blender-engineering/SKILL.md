@@ -24,6 +24,8 @@ Use explicit object names and deterministic dimensions. Preserve editable modifi
 
 Check the changed feature directly: hole centers and diameters, wall thickness at relevant sections, mounting pattern, clearances, and evaluated outer dimensions as applicable. Use `inspect_mesh(object_name)` for repeatable evaluated mesh measurements and topology screening. A bounding box does not prove a hole diameter or a local wall thickness. Use [assembly fit](../blender-assembly-fit/SKILL.md) when another part constrains the change.
 
+For FDM screw holes, check the intended build direction before changing the model. When the wide, flat-bottomed counterbore prints first and the smaller through-hole follows, use the [counterbore bridge workflow](../blender-print-verification/SKILL.md#counterbores-facing-the-build-plate). Keep the nominal bore open in Blender and recommend a sacrificial layer in the slicer. If orientation is unknown, give conditional guidance. Preserve functional dimensions and avoid adding a second membrane in CAD.
+
 Inspect the result visually in the live Blender window or a viewport capture when supported. Verify the completed design in the working scene before publishing the new revision. Do not infer success from a script's lack of exceptions alone.
 
 In a headless session, check the evaluated geometry and dimensions through live MCP. Use a background-compatible render when visual inspection is needed. Keep the worker alive across requests and confirm the active revision after reopening it.

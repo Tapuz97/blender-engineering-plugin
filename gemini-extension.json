@@ -1,6 +1,6 @@
 {
   "name": "blender-engineering",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "mcpServers": {
     "blender-10x-mcp": {
       "command": "python",

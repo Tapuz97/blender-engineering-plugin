@@ -16,6 +16,19 @@ Inspect the intended parts and evaluated geometry, not an arbitrary selection or
 
 Report findings in chat. A check by itself creates no `.blend`, export, or standalone report file. Use [engineering modeling](../blender-engineering/SKILL.md) only when repairs are requested.
 
+## Counterbores facing the build plate
+
+Use this check for FDM parts with a recessed fastener head. In a section along the screw axis, inspect the layers in print order.
+
+1. **Identify the unsupported shoulder.** If the wide cylindrical recess prints first, the shoulder must bridge the cavity around a smaller through-hole. Confirm the actual plate orientation. Skip this treatment when the narrow bore prints first. For a horizontal bore, tapered countersink, blind pocket or inaccessible opening, assess the geometry separately.
+2. **Protect the fit.** Measure the through diameter, recess diameter and depth, flat bearing surface and remaining material. Check head and driver clearance against the intended hardware. Leave the editable bore and nominal export open. A layer in the slicer depends on the selected print profile.
+3. **Bridge in the slicer.** For an accessible hole with a printable span, prefer **Quality → Bridge counterbore holes → Sacrificial layer** in Bambu Studio or OrcaSlicer. Enable Advanced settings or search for the option if hidden. If unavailable, report that and consider reorientation or removable supports. Do not change global presets or add a modeled membrane automatically.
+4. **Exclude supports locally.** If other features need supports, place a support blocker over the recess and bore only. Disable supports for the whole part only when nothing else needs them. Check that bridge strands can anchor on both sides.
+5. **Inspect the slice.** Step through the layer below the shoulder, the first bridge and the next layer. Look for a clear recess, one continuous thin sheet spanning the opening and a smaller open bore above it. Check for trapped support, unsupported starts, missing anchors and a second sealed layer. If the preview fails, adjust orientation or support strategy and reslice. If the span exceeds known bridging capability, test a small coupon with the intended material and profile.
+6. **Finish and check.** After printing, clear only the thin film across the through-hole. Remove debris and verify free shank passage and flat head seating at the intended depth. Preserve the bearing face. Report separately which geometry, sliced layers and physical fit were actually checked. If only Blender was available, label the slicer steps as recommendations.
+
+Technique demonstrated by [Nexus Labs 3D](https://www.instagram.com/reel/DhjY0a5Awu8/). [Bambu Studio setting definition](https://github.com/bambulab/BambuStudio/blob/master/src/libslic3r/PrintConfig.cpp) uses the key `counterbore_hole_bridging`.
+
 ## Requested exports
 
 1. Resolve the requested format, exact objects/parts, destination, and unit convention. For STL, explicitly use numeric coordinates in millimeters; STL contains no unit metadata. Inspect the actual installed exporter signature rather than assuming old `bpy.ops.export_mesh.stl` arguments exist.

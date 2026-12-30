@@ -43,3 +43,9 @@ Run `blender --background --factory-startup --python-exit-code 1 --python tests/
 Run `python tests/check_interactive_monitor.py` with the Blender Lab extension installed. It uses a disposable Blender profile and port. The test checks the shared monitor, initial hidden preview, local preview generation, activity log, minimize/restore, and the UI scene after closing the monitor.
 
 Run `python tests/check_scene_handoff.py` to switch from an unsaved headless model to a visible Blender window, verify subsequent edits in that process, and open a separate named project.
+
+## FDM counterbore guidance
+
+- Give the skill a stepped through-hole with the wide end on the bed. Expect a slicer-only sacrificial layer, local support exclusion if other features need support, and a check of the layers immediately below and above the shoulder. Confirm the nominal through-hole remains open in Blender.
+- Turn the same part over. Expect no sacrificial layer recommendation for a narrow-first hole. A countersink or a horizontal bore should receive a separate assessment.
+- Omit the build orientation or slice preview. Expect conditional guidance and explicit limits on verification. Do not claim physical fit from a model or slice.
