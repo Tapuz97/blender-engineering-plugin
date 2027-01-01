@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "blender-engineering",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "description": "Control Blender through the official Blender Lab MCP and use engineering workflows for printable parts.",
   "extensions": {
     "com.openai": {
