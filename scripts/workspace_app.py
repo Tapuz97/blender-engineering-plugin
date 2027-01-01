@@ -1,4 +1,5 @@
 """Local 3D workspace shared by MCP Apps hosts and the loopback browser viewer."""
+from base64 import b64encode
 import os
 from pathlib import Path
 from threading import RLock, Thread
@@ -12,6 +13,7 @@ from worker_log import read_terminal_log
 
 HTML = Path(__file__).resolve().parents[1] / "app" / "dist" / "index.html"
 RESOURCE = "ui://blender-engineering/workspace.html"
+PANEL_TITLE = "Blender Engineering"
 
 
 class _WorkspaceReader:
@@ -182,27 +184,33 @@ def _expire_legacy(directory, token):
 
 
 def register_workspace(server, control):
-    from mcp.types import CallToolResult, ToolAnnotations
+    from mcp.types import CallToolResult, Icon, ToolAnnotations
     from workspace_browser import Browser
 
+    # Hosts display the entry tool's icon independently of the marketplace logo.
+    image = Path(__file__).resolve().parents[1] / "assets" / "workspace-icon.png"
+    panel_icon = Icon(src="data:image/png;base64," + b64encode(image.read_bytes()).decode("ascii"),
+                      mimeType="image/png", sizes=["180x180"])
     workspace = Workspace(control)
     browser = Browser(workspace, HTML)
     read_only = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
     local_action = ToolAnnotations(destructiveHint=False, openWorldHint=False)
     app_only = {"ui": {"visibility": ["app"]}}
 
-    @server.resource(RESOURCE, name="Blender workspace", mime_type="text/html;profile=mcp-app",
+    @server.resource(RESOURCE, name=PANEL_TITLE, title=PANEL_TITLE, icons=[panel_icon],
+                     mime_type="text/html;profile=mcp-app",
                      meta={"ui": {"prefersBorder": False, "preferredDisplayMode": "fullscreen",
                                   "csp": {"connectDomains": [], "resourceDomains": []}}})
     def workspace_html() -> str:
         return HTML.read_text(encoding="utf-8")
 
-    @server.tool(title="Blender workspace", annotations=read_only,
+    @server.tool(title=PANEL_TITLE, icons=[panel_icon],
+                 annotations=ToolAnnotations(title=PANEL_TITLE, readOnlyHint=True, openWorldHint=False),
                  meta={"ui": {"resourceUri": RESOURCE},
                        "openai/ui": {"entrypoints": [{"type": "thread"}]}})
     def open_blender_workspace() -> str:
         """Show the live local 3D workspace. Use the browser tool in terminal clients."""
-        return "Blender workspace ready. If no panel appears, use open_blender_workspace_in_browser."
+        return "Blender Engineering ready. If no panel appears, use open_blender_workspace_in_browser."
 
     @server.tool(title="Open Blender workspace in browser", annotations=local_action)
     def open_blender_workspace_in_browser() -> str:

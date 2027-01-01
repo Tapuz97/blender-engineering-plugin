@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 64 64">
+  <title>Blender Engineering workspace</title>
+  <path d="M4 26L10 20H24L14 10H23L35 22 30 26Z M2 49L41 10H49L10 49Z M49 10V24L41 32V18Z M41 32L49 24H62L54 32Z M62 24V32L43 51 39 47Z M39 47L43 43 56 56H48Z M24.75 38.75L37.75 25.75V34.75L24.75 47.75Z M24.75 47.75H33.75L46.75 34.75H37.75Z" fill="none" stroke="#717780" stroke-width="1.65" stroke-linejoin="round"/>
+  <path d="M4 26L10 20H24L14 10H23L35 22 30 26Z" fill="#969CA5" fill-rule="evenodd"/>
+  <path d="M2 49L41 10H49L10 49Z" fill="#F9FAFB" fill-rule="evenodd"/>
+  <path d="M49 10V24L41 32V18Z" fill="#969CA5" fill-rule="evenodd"/>
+  <path d="M41 32L49 24H62L54 32Z" fill="#F9FAFB" fill-rule="evenodd"/>
+  <path d="M62 24V32L43 51 39 47Z" fill="#969CA5" fill-rule="evenodd"/>
+  <path d="M39 47L43 43 56 56H48Z" fill="#F9FAFB" fill-rule="evenodd"/>
+  <path d="M24.75 38.75L37.75 25.75V34.75L24.75 47.75Z" fill="#9EA5AF" fill-rule="evenodd"/>
+  <path d="M24.75 47.75H33.75L46.75 34.75H37.75Z" fill="#DCE0E6" fill-rule="evenodd"/>
+</svg>

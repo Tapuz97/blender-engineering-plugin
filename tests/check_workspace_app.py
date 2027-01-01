@@ -15,7 +15,18 @@ from launch_blender_mcp import blender_executable, cache_directory, read_setting
 
 def check_registration(client):
     tools = {t["name"]: t for t in request(client, 2, "tools/list", {})["tools"]}
-    entry = tools["open_blender_workspace"]["_meta"]
+    panel = tools["open_blender_workspace"]
+    assert panel["title"] == panel["annotations"]["title"] == "Blender Engineering"
+    icon, = panel["icons"]
+    assert icon["mimeType"] == "image/png" and icon["sizes"] == ["180x180"]
+    prefix, payload = icon["src"].split(",", 1)
+    assert prefix == "data:image/png;base64"
+    image = b64decode(payload, validate=True)
+    assert image == (ROOT / "assets/workspace-icon.png").read_bytes()
+    assert image[:8] == b"\x89PNG\r\n\x1a\n"
+    assert image[16:24] == (180).to_bytes(4, "big") * 2
+    assert not tools["open_blender_workspace_in_browser"].get("icons")
+    entry = panel["_meta"]
     uri = entry["ui"]["resourceUri"]
     assert uri == "ui://blender-engineering/workspace.html"
     assert {"type": "thread"} in entry["openai/ui"]["entrypoints"]
@@ -26,10 +37,13 @@ def check_registration(client):
 
     resources = request(client, 3, "resources/list", {})["resources"]
     resource = next(r for r in resources if r["uri"] == uri)
+    assert resource["name"] == resource["title"] == panel["title"]
+    assert resource["icons"] == panel["icons"]
     assert resource["mimeType"] == "text/html;profile=mcp-app"
     assert resource["_meta"]["ui"]["csp"] == {"connectDomains": [], "resourceDomains": []}
     page, = request(client, 4, "resources/read", {"uri": uri})["contents"]
     assert page["uri"] == uri and page["mimeType"] == resource["mimeType"]
+    assert "<title>Blender Engineering</title>" in page["text"]
     assert page["text"] == (ROOT / "app/dist/index.html").read_text(encoding="utf-8")
     opened = call(client, 5, "open_blender_workspace", {})
     assert not opened.get("isError") and len(json.dumps(opened)) < 1024, opened
