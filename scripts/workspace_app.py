@@ -187,24 +187,27 @@ def register_workspace(server, control):
     from mcp.types import CallToolResult, Icon, ToolAnnotations
     from workspace_browser import Browser
 
-    # Hosts display the entry tool's icon independently of the marketplace logo.
-    image = Path(__file__).resolve().parents[1] / "assets" / "workspace-icon.png"
-    panel_icon = Icon(src="data:image/png;base64," + b64encode(image.read_bytes()).decode("ascii"),
-                      mimeType="image/png", sizes=["180x180"])
+    # Keep the original mark first for hosts that only display the first icon.
+    assets = Path(__file__).resolve().parents[1] / "assets"
+    panel_icons = [
+        Icon(src="data:image/png;base64," + b64encode((assets / filename).read_bytes()).decode("ascii"),
+             mimeType="image/png", sizes=["180x180"], theme=theme)
+        for theme, filename in (("dark", "workspace-icon.png"), ("light", "workspace-icon-light.png"))
+    ]
     workspace = Workspace(control)
     browser = Browser(workspace, HTML)
     read_only = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
     local_action = ToolAnnotations(destructiveHint=False, openWorldHint=False)
     app_only = {"ui": {"visibility": ["app"]}}
 
-    @server.resource(RESOURCE, name=PANEL_TITLE, title=PANEL_TITLE, icons=[panel_icon],
+    @server.resource(RESOURCE, name=PANEL_TITLE, title=PANEL_TITLE, icons=panel_icons,
                      mime_type="text/html;profile=mcp-app",
                      meta={"ui": {"prefersBorder": False, "preferredDisplayMode": "fullscreen",
                                   "csp": {"connectDomains": [], "resourceDomains": []}}})
     def workspace_html() -> str:
         return HTML.read_text(encoding="utf-8")
 
-    @server.tool(title=PANEL_TITLE, icons=[panel_icon],
+    @server.tool(title=PANEL_TITLE, icons=panel_icons,
                  annotations=ToolAnnotations(title=PANEL_TITLE, readOnlyHint=True, openWorldHint=False),
                  meta={"ui": {"resourceUri": RESOURCE},
                        "openai/ui": {"entrypoints": [{"type": "thread"}]}})

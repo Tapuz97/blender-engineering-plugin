@@ -17,14 +17,17 @@ def check_registration(client):
     tools = {t["name"]: t for t in request(client, 2, "tools/list", {})["tools"]}
     panel = tools["open_blender_workspace"]
     assert panel["title"] == panel["annotations"]["title"] == "Blender Engineering"
-    icon, = panel["icons"]
-    assert icon["mimeType"] == "image/png" and icon["sizes"] == ["180x180"]
-    prefix, payload = icon["src"].split(",", 1)
-    assert prefix == "data:image/png;base64"
-    image = b64decode(payload, validate=True)
-    assert image == (ROOT / "assets/workspace-icon.png").read_bytes()
-    assert image[:8] == b"\x89PNG\r\n\x1a\n"
-    assert image[16:24] == (180).to_bytes(4, "big") * 2
+    dark, light = panel["icons"]
+    assert dark["theme"] == "dark" and light["theme"] == "light"
+    assert dark["src"] != light["src"]
+    for icon, filename in ((dark, "workspace-icon.png"), (light, "workspace-icon-light.png")):
+        assert icon["mimeType"] == "image/png" and icon["sizes"] == ["180x180"]
+        prefix, payload = icon["src"].split(",", 1)
+        assert prefix == "data:image/png;base64"
+        image = b64decode(payload, validate=True)
+        assert image == (ROOT / "assets" / filename).read_bytes()
+        assert image[:8] == b"\x89PNG\r\n\x1a\n"
+        assert image[16:24] == (180).to_bytes(4, "big") * 2
     assert not tools["open_blender_workspace_in_browser"].get("icons")
     entry = panel["_meta"]
     uri = entry["ui"]["resourceUri"]
